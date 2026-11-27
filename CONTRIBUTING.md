@@ -86,7 +86,11 @@ created. `all` runs everything. The `restart` tier needs the fix from #700
 (chain steps stranded by an operator restart); without it the spec times out
 waiting for the step's result to be read. It is not part of the default
 `TIER=core` run. After the run, `make e2e` prints a table of passed, failed and
-skipped scenarios per tier with the time each tier took. A new tier adds its own
+skipped scenarios per tier with the time each tier took. The `trial` tier (the
+live Grafana Tempo trial of `docs/design/observability-standard.md`) pulls Tempo
+from Docker Hub, so it runs in CI (job `e2e-trial`, not a required check, only
+when its own files change or when started by hand) and prints Tempo's memory and
+storage as a `::notice` line. A new tier adds its own
 label and files without touching core. Plain `go test ./...` does not build the
 e2e package (it needs `-tags=e2e`).
 
