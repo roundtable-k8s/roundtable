@@ -45,7 +45,6 @@ type recordedEvent struct {
 	ev             natspkg.TableEvent
 }
 
-
 func (f *eventsFakeNATS) PublishJSONCtx(_ context.Context, subject string, v any, opts ...natspkg.PublishOption) error {
 	if ev, ok := v.(natspkg.TableEvent); ok {
 		f.emu.Lock()
