@@ -212,3 +212,22 @@ func TestPublishDuringOutageYieldsOneTask(t *testing.T) {
 		t.Fatalf("stream holds %d messages after the outage, want 1", n)
 	}
 }
+
+// A stream with a max age shorter than the window gets the max age: JetStream
+// rejects a longer duplicate window.
+func TestDuplicateWindowCappedAtMaxAge(t *testing.T) {
+	ctx := context.Background()
+	c := connectTestClient(t)
+	cfg := tasksStreamConfig()
+	cfg.MaxAge = 10 * time.Minute
+	if err := c.CreateStream(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	info, err := c.StreamInfo(ctx, "rt_tasks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Config.Duplicates != 10*time.Minute {
+		t.Fatalf("duplicate window = %s, want 10m", info.Config.Duplicates)
+	}
+}

@@ -65,6 +65,27 @@ The condition is removed once the knight rolls.
 | `ConsumerReady=False`, reason `ConsumerFailed` | JetStream rejected the consumer, or `spec.nats.stream` / `spec.nats.subjects` is empty | Read the message in `describe knight` and fix `spec.nats` |
 | RoundTable `NATSReady=False`, reason `StreamError` | The operator could not create or update the NATS streams (`spec.nats.createStreams`) | `kubectl -n <ns> describe roundtable <name>`; the message is the NATS error |
 
+## When NATS is unavailable (in-flight chains)
+
+While the operator cannot reach NATS, a step that is due to start stays
+`Pending`: its publish fails at once (the operator's NATS client keeps no
+reconnect buffer) and the next reconcile tries again. Every retry of that
+publish carries the same task id, recorded in the step's `taskId` with no
+`taskSeq`, and sends it as the JetStream message id (`Nats-Msg-Id`). The tasks
+stream drops a second message with the same id inside its duplicate window,
+which the operator sets to one hour, so the step reaches its knight once
+however many times the publish was retried. Fan-out items, loop bodies,
+artifact writes, mission briefing and planning tasks and gateway (and Trigger)
+tasks are published the same way.
+
+Steps already running keep running; their results are collected when NATS is
+back. A run that times out or is cancelled while NATS is reachable removes the
+tasks of its running steps that no knight has picked up yet, and so does a
+step that fails with "task not picked up by knight within ...". A task a knight
+already took runs to its end (the knight's own task timeout). If NATS is still
+down at that moment the removal is skipped and the task stays queued; purge it
+with `nats stream purge <stream> --subject <task subject>` if needed.
+
 ## Nothing happens (chains and tasks)
 
 Work through this in order:

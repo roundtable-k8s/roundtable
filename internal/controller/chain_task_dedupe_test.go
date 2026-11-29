@@ -112,6 +112,8 @@ func TestStepPublishRetriesYieldOneTask(t *testing.T) {
 	chain := phasesChain([]aiv1alpha1.ChainStep{{Name: "check", Task: "t"}}, pending("check"))
 
 	for i := range 4 {
+		// Clock-based ids would differ between these attempts.
+		time.Sleep(2 * time.Millisecond)
 		r.dispatchReadySteps(context.Background(), chain, newChainRun(phasesNATS, chain))
 		if ss := stepStatus(t, chain, "check"); i < 3 && ss.Phase != aiv1alpha1.ChainStepPhasePending {
 			t.Fatalf("after failed publish %d: phase %s, want Pending", i, ss.Phase)

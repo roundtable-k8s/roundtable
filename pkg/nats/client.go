@@ -458,7 +458,7 @@ func (c *JetStreamClient) createStream(
 		streamConfig.MaxMsgs = config.MaxMsgs
 	}
 	if config.Duplicates > 0 {
-		streamConfig.Duplicates = config.Duplicates
+		streamConfig.Duplicates = duplicateWindow(config.Duplicates, streamConfig.MaxAge)
 	}
 	if config.Discard != "" {
 		streamConfig.Discard = config.Discard.ToNATS()
@@ -472,6 +472,15 @@ func (c *JetStreamClient) createStream(
 	return nil
 }
 
+// duplicateWindow is want capped at maxAge: JetStream rejects a duplicate
+// window longer than a stream's max age.
+func duplicateWindow(want, maxAge time.Duration) time.Duration {
+	if maxAge > 0 && want > maxAge {
+		return maxAge
+	}
+	return want
+}
+
 func (c *JetStreamClient) applyLimits(
 	ctx context.Context, js jetstream.JetStream, stream jetstream.Stream, config StreamConfig,
 ) (bool, error) {
@@ -481,8 +490,8 @@ func (c *JetStreamClient) applyLimits(
 		cfg.MaxAge = config.MaxAge
 		changed = true
 	}
-	if config.Duplicates > 0 && cfg.Duplicates != config.Duplicates {
-		cfg.Duplicates = config.Duplicates
+	if dup := duplicateWindow(config.Duplicates, cfg.MaxAge); config.Duplicates > 0 && cfg.Duplicates != dup {
+		cfg.Duplicates = dup
 		changed = true
 	}
 	if !changed {
