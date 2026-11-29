@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -38,7 +39,14 @@ func (r *ChainReconciler) finishRun(ctx context.Context, chain *aiv1alpha1.Chain
 		r.completeRun(ctx, chain, run.specMap)
 		r.warnNoStepsExecuted(ctx, chain)
 		chain.Status.ObservedGeneration = chain.Generation
-		return r.updateStatus(ctx, chain, 0)
+		if err := r.Status().Update(ctx, chain); err != nil {
+			if apierrors.IsConflict(err) {
+				return ctrl.Result{RequeueAfter: RequeueFast}, nil
+			}
+			return ctrl.Result{}, err
+		}
+		r.publishChainEnded(ctx, chain, run.nc)
+		return ctrl.Result{}, nil
 	}
 
 	chain.Status.ObservedGeneration = chain.Generation

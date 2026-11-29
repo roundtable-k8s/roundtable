@@ -537,7 +537,11 @@ func (r *ChainReconciler) startOrResumeRun(ctx context.Context, chain *aiv1alpha
 			})
 			r.Recorder.Eventf(chain, corev1.EventTypeWarning, "Failed", "Chain timed out after %ds", chain.Spec.TimeoutSeconds)
 			chain.Status.ObservedGeneration = chain.Generation
-			return nil, ctrl.Result{}, r.Status().Update(ctx, chain)
+			if err := r.Status().Update(ctx, chain); err != nil {
+				return nil, ctrl.Result{}, err
+			}
+			r.publishChainEnded(ctx, chain, nc)
+			return nil, ctrl.Result{}, nil
 		}
 	}
 
