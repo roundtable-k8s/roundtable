@@ -557,6 +557,7 @@ func main() {
 		Recorder:    mgr.GetEventRecorderFor("issuepickup-controller"), //nolint:staticcheck // SA1019: see note above
 		GitHub:      githubFactory,
 		DeadLetters: deadLetters,
+		NATS:        natsProvider,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "IssuePickup")
 		os.Exit(1)

@@ -105,6 +105,15 @@ type KnightReconciler struct {
 	// ScaledToZero only.
 	NATS *natspkg.Provider
 
+	// NotReadyEventAfter is how long a knight is not Ready before
+	// knight.notready is published (#1157); 0 means
+	// DefaultKnightNotReadyEventAfter.
+	NotReadyEventAfter time.Duration
+
+	// notReadyPublished maps a Knight UID to the not-Ready episode (its
+	// Available condition's last transition time) already published.
+	notReadyPublished sync.Map
+
 	// PendingSource overrides the consumer backlog lookup (tests).
 	PendingSource ConsumerPendingSource
 
@@ -479,6 +488,9 @@ func (r *KnightReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctr
 		log.Error(err, "Failed to update status")
 		return ctrl.Result{}, err
 	}
+	// knight.notready on the events stream once the knight has been not
+	// Ready for the threshold (#1157); requeue to see it cross.
+	notReadyRequeue := r.checkNotReady(ctx, knight)
 
 	if reconcileErr != nil {
 		return ctrl.Result{RequeueAfter: RequeueSlow}, reconcileErr
@@ -522,6 +534,10 @@ func (r *KnightReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctr
 
 	if snapRequeue > 0 && (nixRequeue == 0 || snapRequeue < nixRequeue) {
 		nixRequeue = snapRequeue
+	}
+
+	if notReadyRequeue > 0 && (nixRequeue == 0 || notReadyRequeue < nixRequeue) {
+		nixRequeue = notReadyRequeue
 	}
 
 	if nixRequeue > 0 {

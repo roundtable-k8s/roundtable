@@ -44,6 +44,7 @@ import (
 	"github.com/roundtable-k8s/roundtable/internal/deadletter"
 	"github.com/roundtable-k8s/roundtable/internal/github"
 	"github.com/roundtable-k8s/roundtable/pkg/metrics"
+	natspkg "github.com/roundtable-k8s/roundtable/pkg/nats"
 )
 
 const (
@@ -79,6 +80,19 @@ type IssuePickupReconciler struct {
 
 	// Now returns the current time; nil means time.Now (tests override it).
 	Now func() time.Time
+
+	// NATS publishes the pickup.held event on the table's events stream
+	// (#1157). Nil skips the event.
+	NATS *natspkg.Provider
+
+	// HeldEventAfter is how long a repository's ready issues are held behind
+	// a breaking PR before the pickup.held event is published; 0 means
+	// DefaultPickupHeldEventAfter.
+	HeldEventAfter time.Duration
+
+	// holds tracks the current hold episode per RoundTable and repository
+	// (pickupHoldKey -> *pickupHold), so the event fires once per episode.
+	holds sync.Map
 
 	// ensuredLabels remembers which repo + label name combinations already
 	// exist, so polls do not call GitHub for them again. A changed label
@@ -384,6 +398,7 @@ func (r *IssuePickupReconciler) poll(ctx context.Context, rt *aiv1alpha1.RoundTa
 			log.Info("Picked up issue", "repo", repo, "issue", issue.Number, "chain", name)
 			r.Recorder.Eventf(rt, corev1.EventTypeNormal, "IssuePickedUp", "%s#%d started chain %s", repo, issue.Number, name)
 		}
+		r.trackHold(ctx, rt, repo, held, heldCount, now)
 		if heldCount > 0 {
 			log.Info("Held ready issues behind a breaking PR", "repo", repo, "issues", heldCount, "breaking", held)
 			r.Recorder.Eventf(rt, corev1.EventTypeNormal, "IssuePickupHeld", "%s: %d ready issue(s) held, open %s PR(s): %s",
