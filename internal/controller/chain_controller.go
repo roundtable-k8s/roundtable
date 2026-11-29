@@ -518,6 +518,7 @@ func (r *ChainReconciler) startOrResumeRun(ctx context.Context, chain *aiv1alpha
 		elapsed := time.Since(chain.Status.StartedAt.Time)
 		if elapsed > time.Duration(chain.Spec.TimeoutSeconds)*time.Second {
 			log.Info("Chain timed out", "elapsed", elapsed)
+			r.withdrawRunTasks(ctx, chain)
 			chain.Status.Phase = aiv1alpha1.ChainPhaseFailed
 			now := metav1.Now()
 			chain.Status.CompletedAt = &now

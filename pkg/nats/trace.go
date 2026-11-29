@@ -94,12 +94,21 @@ type PublishOption func(*publishOptions)
 type publishOptions struct {
 	table  string
 	taskID string
+	msgID  string
 }
 
 // WithTable sets the roundtable.table span attribute (the publishing
 // resource's RoundTable). Empty values are omitted.
 func WithTable(table string) PublishOption {
 	return func(o *publishOptions) { o.table = table }
+}
+
+// WithMsgID sets the JetStream message id (Nats-Msg-Id header) of the
+// publish, so the stream drops a second message with the same id inside its
+// duplicate window. The operator sets it to the task id of a task it
+// dispatches, which makes a retried publish of the same task idempotent.
+func WithMsgID(id string) PublishOption {
+	return func(o *publishOptions) { o.msgID = id }
 }
 
 // WithTaskID overrides the roundtable.task.id span attribute, which is
@@ -153,6 +162,16 @@ func PublishTraced(
 
 	msg := &nats.Msg{Subject: subject, Data: data}
 	InjectContext(ctx, msg)
+	o := publishOptions{}
+	for _, opt := range opts {
+		opt(&o)
+	}
+	if o.msgID != "" {
+		if msg.Header == nil {
+			msg.Header = nats.Header{}
+		}
+		msg.Header.Set(jetstream.MsgIDHeader, o.msgID)
+	}
 	ack, err := js.PublishMsg(ctx, msg)
 	if err != nil {
 		span.RecordError(err)

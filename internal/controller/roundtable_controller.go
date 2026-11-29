@@ -622,12 +622,15 @@ func (r *RoundTableReconciler) ensureStreams(ctx context.Context, rt *aiv1alpha1
 	// Tasks stream
 	tasksSubject := natspkg.StreamSubject(rt.Spec.NATS.SubjectPrefix, "tasks")
 	tasksStreamConfig := natspkg.StreamConfig{
-		Name:      rt.Spec.NATS.TasksStream,
-		Subjects:  []string{tasksSubject},
-		Retention: retention,
-		Storage:   natspkg.StorageFile,
+		Name:       rt.Spec.NATS.TasksStream,
+		Subjects:   []string{tasksSubject},
+		Retention:  retention,
+		Storage:    natspkg.StorageFile,
+		Duplicates: natspkg.TaskDuplicateWindow,
 	}
-	if err := natsCli.CreateStream(ctx, tasksStreamConfig); err != nil {
+	// EnsureStream also brings an existing stream's duplicate window to
+	// TaskDuplicateWindow (#1154).
+	if _, err := natsCli.EnsureStream(ctx, tasksStreamConfig); err != nil {
 		return fmt.Errorf("tasks stream: %w", err)
 	}
 

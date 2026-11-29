@@ -79,8 +79,10 @@ func (r *ChainReconciler) clearCancelAnnotation(ctx context.Context, chain *aiv1
 
 // cancelRun fails every unfinished step with the cancellation reason and ends
 // the run Failed with Cancelled=True. Nothing is dispatched afterwards: the
-// chain is terminal. Tasks already published to a knight are not recalled.
+// chain is terminal. Published tasks no knight has picked up yet are removed
+// from the queue (#1154); a task already delivered runs to its own end.
 func (r *ChainReconciler) cancelRun(ctx context.Context, chain *aiv1alpha1.Chain, reason string) {
+	r.withdrawRunTasks(ctx, chain)
 	msg := "cancelled"
 	if reason != "" {
 		msg = "cancelled: " + reason

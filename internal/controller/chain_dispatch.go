@@ -108,7 +108,94 @@ func (r *ChainReconciler) publishTask(ctx context.Context, nc natsConfig, domain
 	}
 
 	subject := natspkg.TaskSubject(nc.SubjectPrefix, domain, knightName)
-	return natsCli.PublishJSONSeqCtx(ctx, subject, payload, natspkg.WithTable(nc.Table))
+	// The task id is the JetStream message id: a retried publish of the same
+	// task (the ack was lost, or reconcile ran again) is dropped by the
+	// stream's duplicate window and acked with the first copy's sequence.
+	return natsCli.PublishJSONSeqCtx(ctx, subject, payload, natspkg.WithTable(nc.Table), natspkg.WithMsgID(payload.TaskID))
+}
+
+// dispatchTaskID returns the task id to publish a step, item or loop body
+// under (#1154). A task id recorded without a stream sequence belongs to a
+// publish that failed (or whose ack was lost) and is reused, so every retry
+// of that publish carries the same id and JetStream deduplicates it; any
+// other state is a new attempt and gets a new id from mint. Every path that
+// re-runs a published task either keeps its non-zero TaskSeq or clears
+// TaskID, so a new attempt never inherits an old id.
+func dispatchTaskID(prevID string, prevSeq uint64, mint func() string) string {
+	if prevID != "" && prevSeq == 0 {
+		return prevID
+	}
+	return mint()
+}
+
+// withdrawRunTasks withdraws every in-flight task of the run (plain steps,
+// fan-out items, loop bodies) that no knight has picked up yet. It runs when
+// the run ends without their results: chain timeout or cancel (#1154).
+func (r *ChainReconciler) withdrawRunTasks(ctx context.Context, chain *aiv1alpha1.Chain) {
+	nc, err := r.resolveNATSConfig(ctx, chain)
+	if err != nil {
+		return
+	}
+	specs := make(map[string]*aiv1alpha1.ChainStep, len(chain.Spec.Steps))
+	for i := range chain.Spec.Steps {
+		specs[chain.Spec.Steps[i].Name] = &chain.Spec.Steps[i]
+	}
+	for i := range chain.Status.StepStatuses {
+		ss := &chain.Status.StepStatuses[i]
+		spec := specs[ss.Name]
+		if spec == nil {
+			continue
+		}
+		switch {
+		case ss.FanOut != nil:
+			for j := range ss.FanOut.Items {
+				if it := &ss.FanOut.Items[j]; it.Phase == aiv1alpha1.ChainStepPhaseRunning {
+					r.withdrawTask(ctx, nc, spec.KnightRef.Name, it.TaskSeq)
+				}
+			}
+		case ss.Loop != nil && spec.Loop != nil:
+			for j := range ss.Loop.Steps {
+				bs := &ss.Loop.Steps[j]
+				if bs.Phase != aiv1alpha1.ChainStepPhaseRunning {
+					continue
+				}
+				for k := range spec.Loop.Steps {
+					if body := &spec.Loop.Steps[k]; body.Name == bs.Name {
+						r.withdrawTask(ctx, nc, loopTaskKnight(body, bs), bs.TaskSeq)
+					}
+				}
+			}
+		case ss.Phase == aiv1alpha1.ChainStepPhaseRunning:
+			knight := ss.Knight
+			if knight == "" {
+				knight = spec.KnightRef.Name
+			}
+			r.withdrawTask(ctx, nc, knight, ss.TaskSeq)
+		}
+	}
+}
+
+// withdrawTask removes a task its step no longer waits for (timed out,
+// failed or cancelled) from the tasks stream, unless the knight's consumer
+// has already delivered it: a delivered task is the knight's to finish or
+// time out (#1154). It is best effort; a failure is logged and the message
+// stays.
+func (r *ChainReconciler) withdrawTask(ctx context.Context, nc natsConfig, knightRef string, seq uint64) {
+	if seq == 0 || knightRef == "" || nc.TasksStream == "" {
+		return
+	}
+	if r.taskDelivered(ctx, nc, knightRef, seq) {
+		return
+	}
+	natsCli, err := r.natsClient()
+	if err != nil {
+		return
+	}
+	if err := natsCli.DeleteMsg(ctx, nc.TasksStream, seq); err != nil {
+		logf.FromContext(ctx).Info("Could not withdraw undelivered task", "knight", knightRef, "seq", seq, "error", err.Error())
+		return
+	}
+	logf.FromContext(ctx).Info("Withdrew undelivered task", "knight", knightRef, "seq", seq)
 }
 
 // inputFields returns the top-level fields of spec.input when it is a JSON
@@ -301,7 +388,9 @@ func (r *ChainReconciler) dispatchStep(ctx context.Context, chain *aiv1alpha1.Ch
 	// The run ID shares the final subject token with the timestamp (joined
 	// by "-") so the result subject keeps the same token count and the
 	// wildcard fallback in pollResult still matches.
-	taskID := fmt.Sprintf("chain-%s-%s.%s-%d", chain.Name, step.Name, chain.Status.RunID, time.Now().UnixMilli())
+	taskID := dispatchTaskID(ss.TaskID, ss.TaskSeq, func() string {
+		return fmt.Sprintf("chain-%s-%s.%s-%d", chain.Name, step.Name, chain.Status.RunID, time.Now().UnixMilli())
+	})
 
 	// resumeRunId: carry an earlier run's ID so the knight resumes that
 	// session. It does not change the chain's own run identity (KV keys,
@@ -339,6 +428,8 @@ func (r *ChainReconciler) dispatchStep(ctx context.Context, chain *aiv1alpha1.Ch
 
 	seq, err := r.publishTask(withRunSpan(ctx, chain, plainStepSpanKey(step.Name, taskID)), nc, knight.Spec.Domain, knightName, payload)
 	if err != nil {
+		// Keep the id (with no sequence) so the retry reuses it.
+		ss.TaskID, ss.TaskSeq = taskID, 0
 		log.Error(err, "Failed to publish task", "step", step.Name)
 		return
 	}

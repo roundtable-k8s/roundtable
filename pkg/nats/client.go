@@ -67,12 +67,17 @@ type Client interface {
 	CreateStream(ctx context.Context, config StreamConfig) error
 
 	// EnsureStream creates the stream if missing, otherwise makes its MaxAge
-	// equal config.MaxAge (0 = unlimited), with a single stream lookup. It
-	// reports whether an existing stream was updated.
+	// equal config.MaxAge (0 = unlimited) and, when config.Duplicates is
+	// set, its duplicate window equal config.Duplicates, with a single
+	// stream lookup. It reports whether an existing stream was updated.
 	EnsureStream(ctx context.Context, config StreamConfig) (bool, error)
 
 	// DeleteStream deletes a JetStream stream.
 	DeleteStream(ctx context.Context, name string) error
+
+	// DeleteMsg removes the message with sequence seq from stream. A message
+	// (or stream) that is already gone is not an error.
+	DeleteMsg(ctx context.Context, stream string, seq uint64) error
 
 	// StreamInfo returns information about a stream.
 	StreamInfo(ctx context.Context, name string) (*jetstream.StreamInfo, error)
@@ -167,7 +172,13 @@ func (c *JetStreamClient) Connect() error {
 	startSeq := c.closeSeq
 	c.mu.Unlock()
 
-	opts := []nats.Option{}
+	// No reconnect buffer (#1154): while the connection is down a publish
+	// fails at once instead of being held in the client and flushed on
+	// reconnect. Every operator publish is a JetStream publish that waits
+	// for an ack, so a buffered message only ever outlived the publish
+	// that had already given up on it, and its reconcile retry published
+	// it again; those copies were all delivered when NATS came back.
+	opts := []nats.Option{nats.ReconnectBufSize(-1)}
 	if c.config.RetryOnFailedConnect {
 		opts = append(opts, nats.RetryOnFailedConnect(true))
 	}
@@ -428,7 +439,7 @@ func (c *JetStreamClient) EnsureStream(ctx context.Context, config StreamConfig)
 		}
 		return false, c.createStream(ctx, js, config)
 	}
-	return c.applyMaxAge(ctx, js, stream, config.MaxAge)
+	return c.applyLimits(ctx, js, stream, config)
 }
 
 func (c *JetStreamClient) createStream(
@@ -446,6 +457,9 @@ func (c *JetStreamClient) createStream(
 	if config.MaxMsgs > 0 {
 		streamConfig.MaxMsgs = config.MaxMsgs
 	}
+	if config.Duplicates > 0 {
+		streamConfig.Duplicates = config.Duplicates
+	}
 	if config.Discard != "" {
 		streamConfig.Discard = config.Discard.ToNATS()
 	}
@@ -458,19 +472,50 @@ func (c *JetStreamClient) createStream(
 	return nil
 }
 
-func (c *JetStreamClient) applyMaxAge(
-	ctx context.Context, js jetstream.JetStream, stream jetstream.Stream, maxAge time.Duration,
+func (c *JetStreamClient) applyLimits(
+	ctx context.Context, js jetstream.JetStream, stream jetstream.Stream, config StreamConfig,
 ) (bool, error) {
 	cfg := stream.CachedInfo().Config
-	if cfg.MaxAge == maxAge {
+	changed := false
+	if cfg.MaxAge != config.MaxAge {
+		cfg.MaxAge = config.MaxAge
+		changed = true
+	}
+	if config.Duplicates > 0 && cfg.Duplicates != config.Duplicates {
+		cfg.Duplicates = config.Duplicates
+		changed = true
+	}
+	if !changed {
 		return false, nil
 	}
-	cfg.MaxAge = maxAge
 	if _, err := js.UpdateStream(ctx, cfg); err != nil {
 		return false, fmt.Errorf("failed to update stream %s: %w", cfg.Name, err)
 	}
-	c.log.Info("Updated JetStream stream max age", "name", cfg.Name, "maxAge", maxAge)
+	c.log.Info("Updated JetStream stream limits", "name", cfg.Name, "maxAge", cfg.MaxAge, "duplicates", cfg.Duplicates)
 	return true, nil
+}
+
+// DeleteMsg removes message seq from stream. A message or stream that is
+// already gone is not an error.
+func (c *JetStreamClient) DeleteMsg(ctx context.Context, stream string, seq uint64) error {
+	js, err := c.jetStream()
+	if err != nil {
+		return err
+	}
+	s, err := js.Stream(ctx, stream)
+	if err != nil {
+		if errors.Is(err, jetstream.ErrStreamNotFound) {
+			return nil
+		}
+		return fmt.Errorf("failed to get stream %s: %w", stream, err)
+	}
+	if err := s.DeleteMsg(ctx, seq); err != nil {
+		if errors.Is(err, jetstream.ErrMsgNotFound) || errors.Is(err, jetstream.ErrMsgDeleteUnsuccessful) {
+			return nil
+		}
+		return fmt.Errorf("failed to delete message %d from stream %s: %w", seq, stream, err)
+	}
+	return nil
 }
 
 // DeleteStream deletes a JetStream stream.

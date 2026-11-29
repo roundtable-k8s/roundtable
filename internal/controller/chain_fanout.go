@@ -617,7 +617,9 @@ func (r *ChainReconciler) dispatchItems(ctx context.Context, nc natsConfig, chai
 		}
 
 		runID := itemRunID(chain.Status.RunID, idx)
-		taskID := fmt.Sprintf("chain-%s-%s-%d.%s-%d", chain.Name, spec.Name, idx, runID, time.Now().UnixMilli())
+		taskID := dispatchTaskID(it.TaskID, it.TaskSeq, func() string {
+			return fmt.Sprintf("chain-%s-%s-%d.%s-%d", chain.Name, spec.Name, idx, runID, time.Now().UnixMilli())
+		})
 		payload := natspkg.TaskPayload{
 			TaskID:    taskID,
 			ChainName: chain.Name,
@@ -629,6 +631,8 @@ func (r *ChainReconciler) dispatchItems(ctx context.Context, nc natsConfig, chai
 		}
 		seq, err := r.publishTask(withRunSpan(ctx, chain, itemSpanKey(taskID)), nc, knight.Spec.Domain, spec.KnightRef.Name, payload)
 		if err != nil {
+			// Keep the id (with no sequence) so the retry reuses it.
+			it.TaskID, it.TaskSeq = taskID, 0
 			log.Error(err, "Failed to publish item task", "item", idx)
 			return
 		}
