@@ -79,9 +79,9 @@ artifact writes, mission briefing and planning tasks and gateway (and Trigger)
 tasks are published the same way.
 
 Steps already running keep running; their results are collected when NATS is
-back. A run that times out or is cancelled while NATS is reachable removes the
-tasks of its running steps that no knight has picked up yet, and so does a
-step that fails with "task not picked up by knight within ...". A task a knight
+back. A run that times out, is cancelled or whose Chain is deleted while NATS
+is reachable removes the tasks of its running steps that no knight has picked
+up yet, and so does a step that fails with "task not picked up by knight within ...". A task a knight
 already took runs to its end (the knight's own task timeout). If NATS is still
 down at that moment the removal is skipped and the task stays queued; purge it
 with `nats stream purge <stream> --subject <task subject>` if needed.

@@ -34,9 +34,9 @@ func tasksStreamConfig() StreamConfig {
 	}
 }
 
-func streamMsgs(t *testing.T, c *JetStreamClient, stream string) uint64 {
+func streamMsgs(t *testing.T, c *JetStreamClient) uint64 {
 	t.Helper()
-	info, err := c.StreamInfo(context.Background(), stream)
+	info, err := c.StreamInfo(context.Background(), "rt_tasks")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestPublishWithMsgIDDeduplicates(t *testing.T) {
 	if seq1 != seq2 {
 		t.Fatalf("duplicate acked with seq %d, want first copy's %d", seq2, seq1)
 	}
-	if n := streamMsgs(t, c, "rt_tasks"); n != 1 {
+	if n := streamMsgs(t, c); n != 1 {
 		t.Fatalf("stream holds %d messages, want 1", n)
 	}
 	// Without a message id nothing is deduplicated (results, dead-letter
@@ -71,7 +71,7 @@ func TestPublishWithMsgIDDeduplicates(t *testing.T) {
 	if _, err := c.PublishJSONSeqCtx(ctx, "rt.tasks.d.k", p); err != nil {
 		t.Fatal(err)
 	}
-	if n := streamMsgs(t, c, "rt_tasks"); n != 2 {
+	if n := streamMsgs(t, c); n != 2 {
 		t.Fatalf("stream holds %d messages, want 2", n)
 	}
 }
@@ -114,7 +114,7 @@ func TestDeleteMsg(t *testing.T) {
 	if err := c.DeleteMsg(ctx, "rt_tasks", seq); err != nil {
 		t.Fatal(err)
 	}
-	if n := streamMsgs(t, c, "rt_tasks"); n != 0 {
+	if n := streamMsgs(t, c); n != 0 {
 		t.Fatalf("stream holds %d messages after delete, want 0", n)
 	}
 	// Already gone, or no such stream: not an error.
@@ -188,7 +188,7 @@ func TestPublishDuringOutageYieldsOneTask(t *testing.T) {
 
 	// Reconcile retries with the same id: the first succeeds, the next is a
 	// duplicate of it.
-	var seqs []uint64
+	seqs := make([]uint64, 0, 2)
 	for range 2 {
 		var seq uint64
 		var err error
@@ -208,7 +208,7 @@ func TestPublishDuringOutageYieldsOneTask(t *testing.T) {
 	}
 	// Anything the client had buffered would land by now.
 	time.Sleep(200 * time.Millisecond)
-	if n := streamMsgs(t, c, "rt_tasks"); n != 1 {
+	if n := streamMsgs(t, c); n != 1 {
 		t.Fatalf("stream holds %d messages after the outage, want 1", n)
 	}
 }
