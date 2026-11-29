@@ -37,6 +37,17 @@ type fakeNATSClient struct {
 	published   map[string][]byte
 	failSubject func(subject string) bool
 	deletedSeqs []uint64
+	// msgIDs: message ids of PublishJSONCtx calls that set one; a repeated
+	// id is dropped, as inside a stream's duplicate window. events records
+	// the subject and payload of each kept publish with an id, in order.
+	msgIDs map[string]bool
+	events []fakePublished
+}
+
+// fakePublished is one publish recorded by fakeNATSClient.
+type fakePublished struct {
+	subject string
+	data    []byte
 }
 
 func newFakeNATSClient() *fakeNATSClient {
@@ -115,10 +126,45 @@ func (m *fakeMsg) Data() []byte                              { return m.data }
 func (m *fakeMsg) Headers() nats.Header                      { return nil }
 func (m *fakeMsg) Metadata() (*jetstream.MsgMetadata, error) { return nil, jetstream.ErrNotJSMessage }
 
-func (f *fakeNATSClient) PublishJSONCtx(_ context.Context, subject string, v any, _ ...natspkg.PublishOption) error {
-	return f.PublishJSON(subject, v)
+func (f *fakeNATSClient) PublishJSONCtx(_ context.Context, subject string, v any, opts ...natspkg.PublishOption) error {
+	id := natspkg.MsgID(opts...)
+	if id == "" {
+		return f.PublishJSON(subject, v)
+	}
+	f.mu.Lock()
+	dup := f.msgIDs[id]
+	f.mu.Unlock()
+	if dup {
+		return nil
+	}
+	if err := f.PublishJSON(subject, v); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.msgIDs == nil {
+		f.msgIDs = map[string]bool{}
+	}
+	f.msgIDs[id] = true
+	f.events = append(f.events, fakePublished{subject: subject, data: f.published[subject]})
+	return nil
+}
+
+// publishedEvents returns the publishes recorded with a message id.
+func (f *fakeNATSClient) publishedEvents() []fakePublished {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]fakePublished(nil), f.events...)
 }
 
 func (f *fakeNATSClient) PublishJSONSeqCtx(_ context.Context, subject string, v any, _ ...natspkg.PublishOption) (uint64, error) {
+	return 0, f.PublishJSON(subject, v)
+}
+
+func (f *fakeNATSClient) ConsumerDeliveredSeq(context.Context, string, string) (uint64, error) {
+	return 0, nil
+}
+
+func (f *fakeNATSClient) PublishJSONSeq(subject string, v any) (uint64, error) {
 	return 0, f.PublishJSON(subject, v)
 }

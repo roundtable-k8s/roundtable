@@ -127,6 +127,7 @@ Dead letters were already stored on the dead-letter stream
 | `<prefix>.events.deadletter.<knight>` | Dead-letter watcher | A task was dead-lettered (lost or failed) and the entry is open. An entry resolved at capture (the task succeeded after all) publishes nothing | task attempt (message id `event-dlq-<taskId>-<attempt>`) |
 | `<prefix>.events.pickup.held.<namespace>.<name>` | IssuePickup controller (on the RoundTable) | A repository's ready issues have been held behind an open breaking PR for 1 hour | hold episode: a poll that holds nothing ends it |
 | `<prefix>.events.knight.notready.<namespace>.<name>` | Knight controller | A knight has been `Provisioning` or `Degraded` (its `Available` condition False) for 15 minutes. Suspended (scaled to zero) knights are not counted | not-Ready episode: the `Available` condition's last transition (message id `knight-notready-<knightUID>-<unix>`) |
+| `<prefix>.events.pickup.pr.<namespace>.<chain>` | IssuePickup controller (after a pickup run ends) | The run's PR is open and not queued, or conflicting. Its own payload, see [below](#pickup-pr-unqueued-or-conflicting) | run and PR (message id `pickup-pr.<namespace>.<chain>.<run>.<owner/name>#<pr>`) |
 
 Every message carries a `Nats-Msg-Id`, so a reconcile retry inside the stream's
 duplicate window is dropped. The threshold events remember their episode in the
@@ -169,3 +170,44 @@ The payload (`natspkg.TableEvent`); fields that do not apply are omitted:
 - `time`: when the event was published.
 
 Example filter: `when: 'event.data.event == "chain.ended" && event.data.phase == "Failed"'`.
+
+### Pickup PR unqueued or conflicting
+
+Subject: `<subjectPrefix>.events.pickup.pr.<namespace>.<chain>`
+(`natspkg.PickupPREventSubject`), published by the IssuePickup controller.
+
+When an issue-pickup Chain's run ends, the post-run check that marks the run
+handled (builtin verify or hand-back, or the `postRun: chain` release) looks
+at each PR the run produced once more. For each PR that is
+
+- open and neither in the merge queue nor set to auto-merge: state `unqueued`
+  (the "reviewed but never queued" case), or
+- open with merge conflicts (GitHub's `mergeable_state` is `dirty`, queued or
+  not): state `conflicting`,
+
+it publishes one event. A merged, closed, or queued PR without conflicts
+publishes none. The message carries `Nats-Msg-Id`
+`pickup-pr.<namespace>.<chain>.<run>.<owner/name>#<pr>`, so a run's end fires
+once per PR even when a publish is retried. Publishing is best effort: a
+GitHub or NATS error is logged by the operator and the event is skipped, so
+keep a slow safety-net schedule next to a Trigger on this subject.
+
+Its payload is not a `TableEvent` but `natspkg.PickupPREvent` (JSON):
+
+```json
+{
+  "repo": "acme/widgets",
+  "issue": 301,
+  "pr": 7,
+  "url": "https://github.com/acme/widgets/pull/7",
+  "state": "unqueued",
+  "namespace": "roundtable",
+  "chain": "pickup-widgets-301",
+  "time": "2026-11-29T12:00:00Z"
+}
+```
+
+`state` is `unqueued` or `conflicting`; `time` is when the operator saw that
+state (RFC 3339, UTC). A Trigger can match every table's pickup PR events with
+`source.nats.subject: <subjectPrefix>.events.pickup.pr.>` and filter on the
+payload with `when`, for example `event.data.state == "conflicting"`.

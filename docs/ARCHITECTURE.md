@@ -68,6 +68,7 @@ Task activity events are published on plain NATS (no stream captures them); see 
 | `<prefix>.events.deadletter.<knight>` | operator dead-letter watcher, per open entry | NATS-source Triggers | `natspkg.DeadLetterEventSubject` |
 | `<prefix>.events.pickup.held.<namespace>.<name>` | IssuePickup controller, once per hold episode | NATS-source Triggers | `natspkg.PickupHeldEventSubject` |
 | `<prefix>.events.knight.notready.<namespace>.<name>` | Knight controller, once per not-Ready episode | NATS-source Triggers | `natspkg.KnightNotReadyEventSubject` |
+| `<prefix>.events.pickup.pr.<namespace>.<chain>` | the IssuePickup controller, when a pickup run ends with its PR unqueued or conflicting | NATS-source Triggers | `natspkg.PickupPREventSubject`; [events](events.md#events-stream) |
 | `<prefix>.dlq.<knight>.<taskId>` | operator dead-letter watcher | `GET /v1/dead-letters` | `deadletter.Subject` |
 
 ### Consumers
