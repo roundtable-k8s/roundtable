@@ -111,6 +111,16 @@ func WithMsgID(id string) PublishOption {
 	return func(o *publishOptions) { o.msgID = id }
 }
 
+// MsgID returns the message id that opts set with WithMsgID, or "". It lets
+// Client fakes behave like a stream's duplicate window.
+func MsgID(opts ...PublishOption) string {
+	o := publishOptions{}
+	for _, opt := range opts {
+		opt(&o)
+	}
+	return o.msgID
+}
+
 // WithTaskID overrides the roundtable.task.id span attribute, which is
 // otherwise taken from a TaskPayload value.
 func WithTaskID(id string) PublishOption {

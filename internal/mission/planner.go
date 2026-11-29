@@ -596,7 +596,7 @@ func (p *Planner) dispatchPlanningTask(ctx context.Context, mission *aiv1alpha1.
 	subject := natspkg.TaskSubject(prefix, plannerKnight.Spec.Domain, plannerKnight.Name)
 
 	// The planner's task is a child of the mission's plan span.
-	if err := natsClient.PublishJSONCtx(WithSpan(ctx, mission, planSpanKey), subject, payload, natspkg.WithTable(TableName(mission))); err != nil {
+	if err := natsClient.PublishJSONCtx(WithSpan(ctx, mission, planSpanKey), subject, payload, natspkg.WithTable(TableName(mission)), natspkg.WithMsgID(taskID)); err != nil {
 		return "", fmt.Errorf("failed to publish planning task: %w", err)
 	}
 
