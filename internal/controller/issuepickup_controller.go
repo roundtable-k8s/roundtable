@@ -81,8 +81,8 @@ type IssuePickupReconciler struct {
 	// Now returns the current time; nil means time.Now (tests override it).
 	Now func() time.Time
 
-	// NATS publishes the pickup.held event on the table's events stream
-	// (#1157). Nil skips the event.
+	// NATS publishes the pickup.held event (#1157) and a pickup Chain's PR
+	// event (#1158) on the table's events stream. Nil skips them.
 	NATS *natspkg.Provider
 
 	// HeldEventAfter is how long a repository's ready issues are held behind

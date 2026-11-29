@@ -110,6 +110,8 @@ func (r *IssuePickupReconciler) releaseIssue(ctx context.Context, gh *github.Cli
 		}
 	}
 
+	r.publishPickupPREvents(ctx, gh, rt, c)
+
 	orig := c.DeepCopy()
 	if c.Annotations == nil {
 		c.Annotations = map[string]string{}
