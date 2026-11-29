@@ -45,6 +45,12 @@ const (
 	// ResultsBucket is the NATS KV bucket holding retained mission results.
 	ResultsBucket = "mission-results"
 
+	// TaskDuplicateWindow is the duplicate window of the tasks streams: a
+	// task published again with the same Nats-Msg-Id (its task id) within it
+	// is dropped (#1154). It covers a reconcile retry after a lost ack or an
+	// outage, which the server default of 2 minutes would not.
+	TaskDuplicateWindow = time.Hour
+
 	// DefaultResultsTTL is the retention of ResultsBucket when none is set.
 	DefaultResultsTTL = 30 * 24 * time.Hour
 
@@ -94,6 +100,10 @@ type StreamConfig struct {
 
 	// MaxMsgs is the maximum number of messages (0 = unlimited).
 	MaxMsgs int64
+
+	// Duplicates is the window in which JetStream drops a message whose
+	// Nats-Msg-Id it has already stored (0 = server default, 2 minutes).
+	Duplicates time.Duration
 
 	// Storage type (File or Memory).
 	Storage StorageType

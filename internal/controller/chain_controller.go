@@ -174,6 +174,11 @@ func (r *ChainReconciler) reconcileOnce(ctx context.Context, req ctrl.Request) (
 		if err := r.deleteScheduleTrigger(ctx, chain); err != nil {
 			return ctrl.Result{}, err
 		}
+		// A deleted chain waits for no result: drop its queued tasks
+		// (#1154). Only a running run has any.
+		if chain.Status.Phase == aiv1alpha1.ChainPhaseRunning {
+			r.withdrawRunTasks(ctx, chain)
+		}
 		chain.Finalizers = util.RemoveString(chain.Finalizers, chainFinalizer)
 		if err := r.Update(ctx, chain); err != nil {
 			return ctrl.Result{}, err
@@ -518,6 +523,7 @@ func (r *ChainReconciler) startOrResumeRun(ctx context.Context, chain *aiv1alpha
 		elapsed := time.Since(chain.Status.StartedAt.Time)
 		if elapsed > time.Duration(chain.Spec.TimeoutSeconds)*time.Second {
 			log.Info("Chain timed out", "elapsed", elapsed)
+			r.withdrawRunTasks(ctx, chain)
 			chain.Status.Phase = aiv1alpha1.ChainPhaseFailed
 			now := metav1.Now()
 			chain.Status.CompletedAt = &now

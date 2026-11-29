@@ -212,6 +212,11 @@ func (r *ChainReconciler) collectStepResult(ctx context.Context, chain *aiv1alph
 			}
 		} else if wait := maxQueueWait(chain); time.Since(ss.StartedAt.Time) > wait {
 			log.Info("Step not picked up in time", "step", ss.Name)
+			knight := ss.Knight
+			if knight == "" {
+				knight = spec.KnightRef.Name
+			}
+			r.withdrawTask(ctx, nc, knight, ss.TaskSeq)
 			ss.Phase = aiv1alpha1.ChainStepPhaseFailed
 			ss.Error = fmt.Sprintf("task not picked up by knight within %ds (max queue wait)", int64(wait.Seconds()))
 			ss.CompletedAt = &now

@@ -888,7 +888,9 @@ func (r *ChainReconciler) dispatchBodyTask(ctx context.Context, nc natsConfig, c
 
 	// Body tasks carry the chain runId, so a knight that already worked on
 	// this run resumes the same session (the coder sees its own PR context).
-	taskID := fmt.Sprintf("chain-%s-%s-%s-r%d.%s-%d", chain.Name, spec.Name, body.Name, ls.Iteration, chain.Status.RunID, time.Now().UnixMilli())
+	taskID := dispatchTaskID(bs.TaskID, bs.TaskSeq, func() string {
+		return fmt.Sprintf("chain-%s-%s-%s-r%d.%s-%d", chain.Name, spec.Name, body.Name, ls.Iteration, chain.Status.RunID, time.Now().UnixMilli())
+	})
 	payload := natspkg.TaskPayload{
 		TaskID:    taskID,
 		ChainName: chain.Name,
@@ -901,6 +903,8 @@ func (r *ChainReconciler) dispatchBodyTask(ctx context.Context, nc natsConfig, c
 	roundCtx := withRunSpan(ctx, chain, roundSpanKey(groupStepSpanKey(spec.Name, ss.StartedAt), ls.Iteration))
 	seq, err := r.publishTask(roundCtx, nc, knight.Spec.Domain, knightName, payload)
 	if err != nil {
+		// Keep the id (with no sequence) so the retry reuses it.
+		bs.TaskID, bs.TaskSeq = taskID, 0
 		log.Error(err, "Failed to publish loop body task", "body", body.Name)
 		return
 	}

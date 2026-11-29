@@ -36,6 +36,7 @@ type fakeNATSClient struct {
 	mu          sync.Mutex
 	published   map[string][]byte
 	failSubject func(subject string) bool
+	deletedSeqs []uint64
 }
 
 func newFakeNATSClient() *fakeNATSClient {
@@ -77,6 +78,12 @@ func (f *fakeNATSClient) EnsureStream(context.Context, natspkg.StreamConfig) (bo
 	return false, nil
 }
 func (f *fakeNATSClient) DeleteStream(context.Context, string) error { return nil }
+func (f *fakeNATSClient) DeleteMsg(_ context.Context, _ string, seq uint64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.deletedSeqs = append(f.deletedSeqs, seq)
+	return nil
+}
 func (f *fakeNATSClient) StreamInfo(context.Context, string) (*jetstream.StreamInfo, error) {
 	return nil, fmt.Errorf("not implemented")
 }

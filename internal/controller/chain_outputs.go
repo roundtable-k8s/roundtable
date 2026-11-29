@@ -19,6 +19,7 @@ package controller
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -77,7 +78,11 @@ func (r *ChainReconciler) writeArtifact(ctx context.Context, nc natsConfig, chai
 		return fmt.Errorf("output knight %q not found: %w", knightName, err)
 	}
 
-	taskID := fmt.Sprintf("chain-%s-%s-artifact.%s-%d", chain.Name, stepName, chain.Status.RunID, time.Now().UnixMilli())
+	// The id comes from what is written, not the clock (#1154): a repeated
+	// write of the same content in the same run is one task, deduplicated by
+	// its message id.
+	sum := sha256.Sum256([]byte(outputPath + "\x00" + content))
+	taskID := fmt.Sprintf("chain-%s-%s-artifact.%s-%x", chain.Name, stepName, chain.Status.RunID, sum[:6])
 
 	// The task instructs the knight to write the content to the path
 	task := fmt.Sprintf("Write the following content to the file at path '%s'. Create any missing directories. Write ONLY the content below, do not modify or summarize it.\n\n---\n%s", outputPath, content)
@@ -91,7 +96,7 @@ func (r *ChainReconciler) writeArtifact(ctx context.Context, nc natsConfig, chai
 	}
 
 	subject := natspkg.TaskSubject(nc.SubjectPrefix, knight.Spec.Domain, knightName)
-	return natsCli.PublishJSONCtx(ctx, subject, payload, natspkg.WithTable(nc.Table))
+	return natsCli.PublishJSONCtx(ctx, subject, payload, natspkg.WithTable(nc.Table), natspkg.WithMsgID(taskID))
 }
 
 // emptyOutputSentinels are placeholder strings produced by knights when an

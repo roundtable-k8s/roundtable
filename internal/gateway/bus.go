@@ -213,7 +213,9 @@ func (b *NATSBus) Publish(ctx context.Context, subject string, payload natspkg.T
 	if err != nil {
 		return err
 	}
-	if _, err := natspkg.PublishTraced(ctx, b.js, subject, data, payload.TaskID, natspkg.WithTable(table)); err != nil {
+	// Every invoke and dead-letter retry mints a new task id, so the id as
+	// the message id only drops a repeat of the same publish (#1154).
+	if _, err := natspkg.PublishTraced(ctx, b.js, subject, data, payload.TaskID, natspkg.WithTable(table), natspkg.WithMsgID(payload.TaskID)); err != nil {
 		return fmt.Errorf("publish %s: %w", subject, err)
 	}
 	return nil
