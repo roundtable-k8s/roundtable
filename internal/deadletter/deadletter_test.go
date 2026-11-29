@@ -613,3 +613,62 @@ func TestLostTaskCapturesTraceID(t *testing.T) {
 		})
 	}
 }
+
+// TestDeadLetterPublishesOneEvent checks that an open dead letter is
+// announced once on the table's events stream (#1157), and that a success
+// result announces nothing.
+func TestDeadLetterPublishesOneEvent(t *testing.T) {
+	e := newEnv(t)
+	if _, err := e.js.CreateStream(context.Background(), jetstream.StreamConfig{
+		Name: "rt_dev_events", Subjects: []string{natspkg.EventsStreamSubject(testPrefix)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	events := func() []natspkg.TableEvent {
+		t.Helper()
+		st, err := e.js.Stream(context.Background(), "rt_dev_events")
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := st.Info(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []natspkg.TableEvent
+		for seq := info.State.FirstSeq; info.State.Msgs > 0 && seq <= info.State.LastSeq; seq++ {
+			m, err := st.GetMsg(context.Background(), seq)
+			if err != nil {
+				continue
+			}
+			if m.Subject != natspkg.DeadLetterEventSubject(testPrefix, "percival") {
+				t.Fatalf("event subject = %q", m.Subject)
+			}
+			var ev natspkg.TableEvent
+			if err := json.Unmarshal(m.Data, &ev); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, ev)
+		}
+		return out
+	}
+
+	e.publishResult(map[string]any{"task_id": "t-ok", "knight": "Percival", "success": true})
+	e.publishResult(map[string]any{
+		"task_id": "t-ev", "knight": "Percival", "success": false, "error": "tests failed",
+		"task": natspkg.TaskPayload{TaskID: "t-ev", Task: "fix it", ChainName: "c", StepName: "s", RunID: "r"},
+	})
+	eventually(t, 5*time.Second, "dead-letter event", func() bool { return len(events()) == 1 })
+	// The same failed result again is the same attempt: no second event.
+	e.publishResult(map[string]any{"task_id": "t-ev", "knight": "Percival", "success": false, "error": "tests failed"})
+	time.Sleep(300 * time.Millisecond)
+	got := events()
+	if len(got) != 1 {
+		t.Fatalf("events = %d, want 1", len(got))
+	}
+	ev := got[0]
+	if ev.Event != natspkg.EventDeadLetter || ev.TaskID != "t-ev" || ev.Knight != "percival" ||
+		ev.Reason != string(ReasonFailed) || ev.Chain != "c" || ev.Step != "s" || ev.RunID != "r" ||
+		ev.Table != testTable || ev.Time.IsZero() {
+		t.Fatalf("event = %+v", ev)
+	}
+}
