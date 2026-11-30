@@ -2,6 +2,7 @@ package mission
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -310,6 +311,38 @@ func TestNetPolSettingsFromEnv(t *testing.T) {
 			tt.want(&want)
 			if got := NetPolSettingsFromEnv(); !reflect.DeepEqual(got, want) {
 				t.Errorf("NetPolSettingsFromEnv() = %#v, want %#v", got, want)
+			}
+		})
+	}
+}
+
+func TestNetPolEnvProblems(t *testing.T) {
+	tests := []struct {
+		name string
+		env  map[string]string
+		want []string
+	}{
+		{name: "unset", env: map[string]string{}},
+		{name: "false", env: map[string]string{EnvNetPolEnabled: "false"}},
+		{name: "0 with whitespace", env: map[string]string{EnvNetPolEnabled: " 0 "}},
+		{name: "true", env: map[string]string{EnvNetPolEnabled: "true"}},
+		{name: "whitespace only", env: map[string]string{EnvNetPolEnabled: "   "}},
+		{name: "bogus", env: map[string]string{EnvNetPolEnabled: "bogus"}, want: []string{"bogus"}},
+		{name: "off", env: map[string]string{EnvNetPolEnabled: "off"}, want: []string{"off"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for k, v := range tt.env {
+				t.Setenv(k, v)
+			}
+			got := NetPolEnvProblems()
+			if len(got) != len(tt.want) {
+				t.Fatalf("NetPolEnvProblems() = %q, want %d message(s)", got, len(tt.want))
+			}
+			for i, value := range tt.want {
+				if !strings.Contains(got[i], EnvNetPolEnabled) || !strings.Contains(got[i], value) {
+					t.Errorf("message %q must name %s and value %q", got[i], EnvNetPolEnabled, value)
+				}
 			}
 		})
 	}
