@@ -269,6 +269,8 @@ func (r *IssuePickupReconciler) verifyMerge(ctx context.Context, gh *github.Clie
 		r.Recorder.Eventf(rt, corev1.EventTypeWarning, "MergeNeedsHuman", "%s#%d: %s", repo, issue, strings.Join(problems, "; "))
 	}
 
+	r.publishPickupPREvents(ctx, gh, rt, c)
+
 	orig := c.DeepCopy()
 	if c.Annotations == nil {
 		c.Annotations = map[string]string{}
@@ -347,6 +349,8 @@ func (r *IssuePickupReconciler) handBackFailed(ctx context.Context, gh *github.C
 			return err
 		}
 	}
+
+	r.publishPickupPREvents(ctx, gh, rt, c)
 
 	orig := c.DeepCopy()
 	if c.Annotations == nil {

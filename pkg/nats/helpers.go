@@ -124,3 +124,38 @@ const ScheduledTimeHeader = "Roundtable-Scheduled-Time"
 // EventKeyHeader carries an event's default dedupe key when it differs from
 // its Nats-Msg-Id (a github-source item: "<owner/name>#<number>").
 const EventKeyHeader = "Roundtable-Event-Key"
+
+// PickupPREventSubject is the subject the operator publishes a pickup
+// Chain's PR event to when the run ended with its PR open and not queued, or
+// conflicting (#1158). Format: {prefix}.events.pickup.pr.{namespace}.{chain}.
+func PickupPREventSubject(prefix, namespace, chain string) string {
+	return EventSubject(prefix, "pickup.pr."+namespace+"."+chain)
+}
+
+// States of a PickupPREvent.
+const (
+	// PickupPRUnqueued: the PR is open and neither in the merge queue nor
+	// set to auto-merge.
+	PickupPRUnqueued = "unqueued"
+	// PickupPRConflicting: the PR is open and has merge conflicts with its
+	// base branch (GitHub's mergeable_state "dirty").
+	PickupPRConflicting = "conflicting"
+)
+
+// PickupPREvent is the payload of a PickupPREventSubject event.
+type PickupPREvent struct {
+	// Repo is the PR's repository, "owner/name".
+	Repo string `json:"repo"`
+	// Issue is the picked-up issue number.
+	Issue int `json:"issue"`
+	// PR is the pull request number and URL its link.
+	PR  int    `json:"pr"`
+	URL string `json:"url"`
+	// State is PickupPRUnqueued or PickupPRConflicting.
+	State string `json:"state"`
+	// Namespace and Chain name the pickup Chain whose run ended.
+	Namespace string `json:"namespace"`
+	Chain     string `json:"chain"`
+	// Time is when the operator saw the state (RFC 3339, UTC).
+	Time string `json:"time"`
+}

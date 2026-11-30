@@ -30,6 +30,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/go-logr/logr"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
@@ -41,6 +42,7 @@ import (
 
 	aiv1alpha1 "github.com/roundtable-k8s/roundtable/api/v1alpha1"
 	"github.com/roundtable-k8s/roundtable/internal/github"
+	natspkg "github.com/roundtable-k8s/roundtable/pkg/nats"
 )
 
 // fakeGitHub serves the issue endpoints the pickup controller uses from
@@ -894,6 +896,73 @@ var _ = Describe("IssuePickup controller", func() {
 			Expect(gh.labels(repo, 301)).To(ContainElement("needs-human"))
 		})
 
+		// #1158: a run that ends with its PR open and unqueued, or
+		// conflicting, publishes one event on the table's events stream.
+		Context("PR events", func() {
+			var nc *fakeNATSClient
+			BeforeEach(func() {
+				nc = newFakeNATSClient()
+				r.NATS = natspkg.NewProviderWithClient(nc, logr.Discard())
+			})
+			eventOf := func(p fakePublished) natspkg.PickupPREvent {
+				var ev natspkg.PickupPREvent
+				Expect(json.Unmarshal(p.data, &ev)).To(Succeed())
+				return ev
+			}
+
+			It("publishes nothing for a queued PR", func() {
+				gh.setPR(github.PullRequest{State: "open", AutoMerge: &struct{}{}})
+				name := start()
+				tick()
+				Expect(verified(name)).To(BeTrue())
+				Expect(nc.publishedEvents()).To(BeEmpty())
+			})
+
+			It("publishes nothing for a PR the operator queued itself", func() {
+				gh.setPR(github.PullRequest{State: "open"})
+				start()
+				tick()
+				Expect(gh.autoMerged).To(HaveLen(1))
+				Expect(nc.publishedEvents()).To(BeEmpty())
+			})
+
+			It("publishes nothing for a merged PR", func() {
+				gh.setPR(github.PullRequest{State: "closed", Merged: true})
+				start()
+				tick()
+				Expect(nc.publishedEvents()).To(BeEmpty())
+			})
+
+			It("publishes one unqueued event for a PR left open and not queued", func() {
+				gh.setPR(github.PullRequest{State: "open", HTMLURL: "https://github.com/acme/widgets/pull/7"})
+				gh.failAutoMerge = true
+				name := start()
+				tick()
+				Expect(gh.labels(repo, 301)).To(ContainElement("needs-human"))
+				evs := nc.publishedEvents()
+				Expect(evs).To(HaveLen(1))
+				Expect(evs[0].subject).To(Equal("pick.events.pickup.pr." + ns + "." + name))
+				ev := eventOf(evs[0])
+				Expect(ev).To(Equal(natspkg.PickupPREvent{
+					Repo: repo, Issue: 301, PR: 7, URL: "https://github.com/acme/widgets/pull/7",
+					State: natspkg.PickupPRUnqueued, Namespace: ns, Chain: name, Time: clock.UTC().Format(time.RFC3339),
+				}))
+				tick()
+				Expect(nc.publishedEvents()).To(HaveLen(1)) // once per run end
+			})
+
+			It("publishes one conflicting event for a queued PR with merge conflicts", func() {
+				gh.setPR(github.PullRequest{State: "open", AutoMerge: &struct{}{}, MergeableState: "dirty"})
+				start()
+				tick()
+				evs := nc.publishedEvents()
+				Expect(evs).To(HaveLen(1))
+				Expect(eventOf(evs[0]).State).To(Equal(natspkg.PickupPRConflicting))
+				tick()
+				Expect(nc.publishedEvents()).To(HaveLen(1))
+			})
+		})
+
 		It("labels the issue needs-human when no PR can be found", func() {
 			name := start()
 			c := &aiv1alpha1.Chain{}
@@ -1313,6 +1382,27 @@ var _ = Describe("IssuePickup controller", func() {
 			Expect(gh.labels(repo, 301)).To(ConsistOf("rt:in-progress"))
 			Expect(gh.commentsOn(repo, 301)).To(HaveLen(1)) // the claim only
 			Expect(handled(name)).To(BeTrue())
+		})
+
+		It("publishes one unqueued event when the run ends with its PR open and not queued (#1158)", func() {
+			nc := newFakeNATSClient()
+			r.NATS = natspkg.NewProviderWithClient(nc, logr.Discard())
+			gh.setPR(github.PullRequest{State: "open"})
+			name := run(1158, aiv1alpha1.ChainPhaseSucceeded,
+				ok("review", "PRs: https://github.com/acme/widgets/pull/7\nVerdict: ship it"),
+				ok("merge", "reviewed"), ok("verify", "ok"))
+			tick()
+			tick()
+			Expect(handled(name)).To(BeTrue())
+			Expect(gh.autoMerged).To(BeEmpty())
+			evs := nc.publishedEvents()
+			Expect(evs).To(HaveLen(1))
+			Expect(evs[0].subject).To(Equal("pick.events.pickup.pr." + ns + "." + name))
+			var ev natspkg.PickupPREvent
+			Expect(json.Unmarshal(evs[0].data, &ev)).To(Succeed())
+			Expect(ev.State).To(Equal(natspkg.PickupPRUnqueued))
+			Expect(ev.Issue).To(Equal(1158))
+			Expect(ev.URL).To(Equal("https://github.com/acme/widgets/pull/7"))
 		})
 
 		It("does not close a split parent", func() {

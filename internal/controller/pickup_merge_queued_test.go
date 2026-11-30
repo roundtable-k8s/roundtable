@@ -170,3 +170,29 @@ func TestMergeStepLandedCEL(t *testing.T) {
 		}
 	}
 }
+
+// TestPickupPRState classifies a PR for the pickup PR event (#1158).
+func TestPickupPRState(t *testing.T) {
+	auto := &struct{}{}
+	cases := map[string]struct {
+		pr   github.PullRequest
+		want string
+	}{
+		"merged":              {github.PullRequest{State: "closed", Merged: true}, ""},
+		"closed unmerged":     {github.PullRequest{State: "closed"}, ""},
+		"queued":              {github.PullRequest{State: "open", AutoMerge: auto}, ""},
+		"in merge queue":      {github.PullRequest{State: "open", InMergeQueue: true}, ""},
+		"open, not queued":    {github.PullRequest{State: "open", MergeableState: "clean"}, natspkg.PickupPRUnqueued},
+		"draft":               {github.PullRequest{State: "open", Draft: true}, natspkg.PickupPRUnqueued},
+		"conflicting":         {github.PullRequest{State: "open", MergeableState: "dirty"}, natspkg.PickupPRConflicting},
+		"queued, conflicting": {github.PullRequest{State: "open", AutoMerge: auto, MergeableState: "dirty"}, natspkg.PickupPRConflicting},
+		"closed, dirty":       {github.PullRequest{State: "closed", MergeableState: "dirty"}, ""},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got := pickupPRState(&tc.pr); got != tc.want {
+				t.Fatalf("pickupPRState = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
