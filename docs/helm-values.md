@@ -133,7 +133,7 @@ The egress NetworkPolicy the operator creates for each mission's knights. The NA
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `missionNetworkPolicy.enabled` | bool | `true` | Create the policy (`MISSION_NETPOL_ENABLED`); disable on clusters without NetworkPolicy support or with their own policies. Setting `false` does not delete existing `mission-*-isolation` policies; remove them manually |
+| `missionNetworkPolicy.enabled` | bool | `true` | Create the policy (`MISSION_NETPOL_ENABLED`, accepts the boolean forms `strconv.ParseBool` takes such as `true`/`false`/`1`/`0`; any other value is ignored, the policy stays enabled, and the operator logs a startup line saying so); disable on clusters without NetworkPolicy support or with their own policies. Setting `false` does not delete existing `mission-*-isolation` policies; remove them manually |
 | `missionNetworkPolicy.nats.podLabels` | map | `{app.kubernetes.io/name: nats}` | Pod labels narrowing the NATS peer (`MISSION_NETPOL_NATS_POD_LABELS`, `k=v,k=v`); maps merge, so `{}` keeps the default; set `null` to clear it (the variable is then omitted and the peer is the whole namespace) |
 | `missionNetworkPolicy.dns.namespace` | string | `kube-system` | Namespace of cluster DNS (`MISSION_NETPOL_DNS_NAMESPACE`) |
 | `missionNetworkPolicy.dns.podLabels` | map | `{k8s-app: kube-dns}` | Pod labels of cluster DNS (`MISSION_NETPOL_DNS_POD_LABELS`) |

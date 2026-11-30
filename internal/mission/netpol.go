@@ -1,6 +1,7 @@
 package mission
 
 import (
+	"fmt"
 	"net"
 	"net/url"
 	"os"
@@ -66,6 +67,21 @@ func NetPolSettingsFromEnv() NetPolSettings {
 		s.DNSPodLabels = ParseLabelList(v)
 	}
 	return s
+}
+
+// NetPolEnvProblems returns one message per MISSION_NETPOL_* variable whose
+// value NetPolSettingsFromEnv cannot use. Unset, empty and whitespace-only
+// values are not problems. The settings are unchanged by these messages: an
+// unusable value keeps its default (NetworkPolicies stay enabled).
+func NetPolEnvProblems() []string {
+	var problems []string
+	if v := strings.TrimSpace(os.Getenv(EnvNetPolEnabled)); v != "" {
+		if _, err := strconv.ParseBool(v); err != nil {
+			problems = append(problems, fmt.Sprintf(
+				"%s=%q is not a boolean; ignored, mission NetworkPolicies stay enabled", EnvNetPolEnabled, v))
+		}
+	}
+	return problems
 }
 
 // ParseLabelList parses "k=v,k=v" into a map; malformed entries are skipped.

@@ -444,6 +444,9 @@ func main() {
 	cardsBucket := natspkg.CardsBucketFromEnv()
 	knightSecurity := knightpkg.PodSecurityFromEnv()
 	egressNetPol := mission.NetPolSettingsFromEnv()
+	for _, problem := range mission.NetPolEnvProblems() {
+		setupLog.Info(problem)
+	}
 	isolation := knightpkg.IsolationSettingsFromEnv()
 	setupLog.Info("Knight isolation defaults", "runtimeClassName", isolation.RuntimeClassName,
 		"egressDeny", isolation.EgressDeny, "baseHosts", isolation.BaseHosts)
