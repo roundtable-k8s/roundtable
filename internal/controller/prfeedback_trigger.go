@@ -74,7 +74,7 @@ func controllingTable(trg *aiv1alpha1.Trigger, label string) string {
 		return ""
 	}
 	ref := metav1.GetControllerOf(trg)
-	if ref == nil || ref.Kind != "RoundTable" || ref.Name != table ||
+	if ref == nil || ref.Kind != roundTableKind || ref.Name != table ||
 		!strings.HasPrefix(ref.APIVersion, aiv1alpha1.GroupVersion.Group+"/") {
 		return ""
 	}

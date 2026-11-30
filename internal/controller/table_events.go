@@ -95,7 +95,7 @@ func (r *IssuePickupReconciler) trackHold(ctx context.Context, rt *aiv1alpha1.Ro
 	since := h.since.UTC()
 	ev := natspkg.TableEvent{
 		Event:     natspkg.EventPickupHeld,
-		Kind:      "RoundTable",
+		Kind:      roundTableKind,
 		Namespace: rt.Namespace,
 		Name:      rt.Name,
 		Reason:    "BreakingPROpen",
@@ -113,6 +113,9 @@ func (r *IssuePickupReconciler) trackHold(ctx context.Context, rt *aiv1alpha1.Ro
 // notReadyEpisode is the Available condition transition a knight.notready
 // event was published for.
 type notReadyEpisode = time.Time
+
+// roundTableKind is the Kind of the RoundTable resource.
+const roundTableKind = "RoundTable"
 
 // knightNotReadyAfter is the knight.notready threshold.
 func (r *KnightReconciler) knightNotReadyAfter() time.Duration {
@@ -166,7 +169,7 @@ func (r *KnightReconciler) checkNotReady(ctx context.Context, knight *aiv1alpha1
 	msgID := "knight-notready-" + key + "-" + strconv.FormatInt(sinceUTC.Unix(), 10)
 	subject := natspkg.KnightNotReadyEventSubject(prefix, knight.Namespace, knight.Name)
 	if publishEvent(ctx, r.NATS, subject, msgID, ev) {
-		r.notReadyPublished.Store(key, notReadyEpisode(since))
+		r.notReadyPublished.Store(key, since)
 		return 0
 	}
 	return RequeueSlow

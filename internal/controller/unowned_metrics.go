@@ -37,7 +37,7 @@ func knightHasTable(tables []aiv1alpha1.RoundTable, k *aiv1alpha1.Knight) bool {
 		if roundTableIncludes(rt, k) {
 			return true
 		}
-		if owner != nil && owner.Kind == "RoundTable" && owner.Name == rt.Name && rt.Namespace == k.Namespace {
+		if owner != nil && owner.Kind == roundTableKind && owner.Name == rt.Name && rt.Namespace == k.Namespace {
 			return true
 		}
 	}
