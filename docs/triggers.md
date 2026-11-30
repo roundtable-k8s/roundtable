@@ -760,6 +760,48 @@ works with the gateway disabled too.
 - `spec.input` is not used (put the text in `target.knight.task`), and a
   github source needs a Chain target.
 
+### Coalescing a burst of events
+
+`concurrency.policy: Forbid` holds back events that arrive while a run is
+active, but not a burst that outlasts a short run: once the first task
+returns, the next event of the burst fires again. `concurrency.minIntervalSeconds`
+bounds the rate instead: a firing within that many seconds of the last firing
+that started a run (`status.lastFiredAt`) is skipped and recorded in
+`status.recentFirings` with
+`skipReason: "concurrency minIntervalSeconds 900: last fired at <time>, next firing from <time>"`.
+It works for every target and policy, and together with `Forbid` a burst of
+events becomes one run. A skipped event is acknowledged, not queued for later,
+so write the task to look at the whole state, not only the event that woke it.
+The first event after an idle period fires at once. Run-now is exempt.
+
+[`examples/trigger-orchestrator-events.yaml`](../examples/trigger-orchestrator-events.yaml)
+wakes an orchestrator knight this way on the operator's condition events
+(a chain that ended `Failed`, a dead letter, a pull request left unqueued or
+conflicting, held pickup, a knight not Ready; see [events](events.md)), with a
+daily schedule as the safety net for what no event sees, such as an open pull
+request with no chain at all:
+
+```yaml
+spec:
+  roundTableRef: {name: fleet-a}
+  source:
+    nats: {subject: fleet-a.events.>}
+  when: >-
+    event.subject.startsWith("fleet-a.events.chain.") ||
+    event.subject.startsWith("fleet-a.events.deadletter.") ||
+    event.subject.startsWith("fleet-a.events.pickup.") ||
+    event.subject.startsWith("fleet-a.events.knight.notready.")
+  target:
+    knight:
+      name: merlin
+      task: |
+        Something on the table needs tending ({{ .Event.Subject }}).
+        Check the whole table: other events may have been coalesced into this run.
+  concurrency:
+    policy: Forbid
+    minIntervalSeconds: 900
+```
+
 ## Mission target
 
 `target.mission` creates a [Mission](../docs/phase-3-dynamic-missions.md) per
@@ -860,6 +902,7 @@ and the `Suspended` condition's message names it too.
 | `dedupeKey` | Go template whose result identifies the event. Defaults: see the table above. |
 | `concurrency.policy` | `Allow` (default), `Forbid` or `Replace`. |
 | `concurrency.maxActive` | Under `Allow`, the most active runs; a firing at the cap is skipped. 0 means no cap. |
+| `concurrency.minIntervalSeconds` | The least time between firings that start a run, from `status.lastFiredAt`; a firing inside it is skipped. Applies under every policy; run-now is exempt. 0 (default) means no minimum (see [Coalescing a burst of events](#coalescing-a-burst-of-events)). |
 | `suspend` | Stop firing (the `ai.roundtable.io/suspended` annotation does the same, see [above](#suspend-and-run-now-without-editing-the-spec)). The consumer is deleted, so events published while suspended don't fire on resume (the gateway still accepts and stores them; a github source stops polling and picks up matching items again on resume; a schedule source's CronJob is suspended). |
 | `roundTableRef` | The RoundTable whose events stream the source is read from (and whose GitHub token a github source uses). Required for `nats`, `webhook` and `github`; a `schedule` source without it uses its target's table. |
 | `ttlSecondsAfterFinished` | Delete a finished run this long after it completed (default 86400; 0 keeps runs). |
