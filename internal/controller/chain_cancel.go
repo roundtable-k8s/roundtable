@@ -67,6 +67,9 @@ func (r *ChainReconciler) handleCancel(ctx context.Context, chain *aiv1alpha1.Ch
 		}
 		return true, ctrl.Result{}, err
 	}
+	if nc, err := r.resolveNATSConfig(ctx, chain); err == nil {
+		r.publishChainEnded(ctx, chain, nc)
+	}
 	return true, ctrl.Result{}, r.clearCancelAnnotation(ctx, chain)
 }
 

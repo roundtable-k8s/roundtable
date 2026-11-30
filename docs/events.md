@@ -104,3 +104,68 @@ the kind and the message. Its look-at-next is the Mission's status.
 | `NotificationRejected` | Notification helper | The completion webhook URL is not in the allowlist | The operator's webhook allowlist setting |
 | `NotificationFailed` | Notification helper | The webhook failed permanently (no more retries) | The message has the error; the receiver |
 | `NotificationRetrying` | Notification helper | A delivery failed and will be retried | The receiver, if it keeps repeating |
+
+## Events stream
+
+Besides Kubernetes Events, the operator publishes a small JSON message on the
+table's events stream (`<subjectPrefix>.events.>`, created with
+`spec.nats.createStreams`) for conditions an orchestrator knight may want to be
+woken for. A [Trigger](triggers.md) with `source.nats` on these subjects, and a
+`when` on the payload, runs the knight only when one of them happens.
+
+Already published before these (they are Trigger inputs, not conditions):
+`<prefix>.events.webhook.<namespace>.<name>` (gateway, webhook deliveries),
+`<prefix>.events.schedule.<namespace>.<name>` (gateway, schedule firings) and
+`<prefix>.events.github.<namespace>.<name>` (operator, polled GitHub items).
+Dead letters were already stored on the dead-letter stream
+(`<prefix>.dlq.<knight>.<taskId>`), which Triggers do not read; the
+`deadletter` event below announces them on the events stream.
+
+| Subject | Published by | When | Once per |
+| --- | --- | --- | --- |
+| `<prefix>.events.chain.<namespace>.<name>.ended` | Chain controller | A run ended `Failed` (failed step, timeout or cancel) or `PartiallySucceeded`. A run that succeeds publishes nothing | run (message id `chain-ended-<chainUID>-<runId>`) |
+| `<prefix>.events.deadletter.<knight>` | Dead-letter watcher | A task was dead-lettered (lost or failed) and the entry is open. An entry resolved at capture (the task succeeded after all) publishes nothing | task attempt (message id `event-dlq-<taskId>-<attempt>`) |
+| `<prefix>.events.pickup.held.<namespace>.<name>` | IssuePickup controller (on the RoundTable) | A repository's ready issues have been held behind an open breaking PR for 1 hour | hold episode: a poll that holds nothing ends it |
+| `<prefix>.events.knight.notready.<namespace>.<name>` | Knight controller | A knight has been `Provisioning` or `Degraded` (its `Available` condition False) for 15 minutes. Suspended (scaled to zero) knights are not counted | not-Ready episode: the `Available` condition's last transition (message id `knight-notready-<knightUID>-<unix>`) |
+
+Every message carries a `Nats-Msg-Id`, so a reconcile retry inside the stream's
+duplicate window is dropped. The threshold events remember their episode in the
+operator's memory: an operator restart during a long episode can publish it
+once more after the threshold. Publishing is best effort; a failed publish is
+logged by the operator and does not affect the object. A healthy idle table
+publishes none of these.
+
+The payload (`natspkg.TableEvent`); fields that do not apply are omitted:
+
+```json
+{
+  "event": "chain.ended",
+  "kind": "Chain",
+  "namespace": "roundtable",
+  "name": "pickup-roundtable-1157",
+  "phase": "Failed",
+  "reason": "Failed",
+  "message": "step implement: tests failed",
+  "table": "fleet",
+  "runId": "4f0c...",
+  "labels": {"ai.roundtable.io/pickup-roundtable": "fleet"},
+  "time": "2026-11-29T10:00:00Z"
+}
+```
+
+- `event`: `chain.ended`, `deadletter`, `pickup.held` or `knight.notready`.
+- `kind`, `namespace`, `name`: the object (`Chain`, `DeadLetter` named by its
+  task id, `RoundTable`, `Knight`).
+- `phase`: the Chain's or Knight's phase.
+- `reason`, `message`: the `ChainComplete` condition (chain), the dead letter's
+  reason (`lost` or `failed`) and error excerpt, `BreakingPROpen` and the held
+  issues (pickup), the `Available` condition (knight).
+- `table`: the RoundTable name.
+- `runId`, `chain`, `step`, `knight`, `taskId`: the run and the dead-lettered
+  task.
+- `repo`: the held repository (pickup).
+- `since`: when a threshold condition started (pickup, knight).
+- `labels`: the Chain's labels, so `when` can pick pipeline chains.
+- `time`: when the event was published.
+
+Example filter: `when: 'event.data.event == "chain.ended" && event.data.phase == "Failed"'`.

@@ -64,6 +64,10 @@ Task activity events are published on plain NATS (no stream captures them); see 
 | `<prefix>.activity.<Knight>.<taskId>` | the knight runtime | gateway (`/events` streams, MCP progress), UI | `natspkg.ActivitySubject`; [design](design/task-activity-events.md) |
 | `<prefix>.events.<name>` | anything | NATS-source Triggers | `natspkg.EventSubject` |
 | `<prefix>.events.github.<namespace>.<name>` | the Trigger controller's GitHub poll loop | that github-source Trigger | `natspkg.GitHubEventSubject` |
+| `<prefix>.events.chain.<namespace>.<name>.ended` | Chain controller, when a run ends Failed or PartiallySucceeded | NATS-source Triggers | `natspkg.ChainEndedEventSubject`; [events](events.md#events-stream) |
+| `<prefix>.events.deadletter.<knight>` | operator dead-letter watcher, per open entry | NATS-source Triggers | `natspkg.DeadLetterEventSubject` |
+| `<prefix>.events.pickup.held.<namespace>.<name>` | IssuePickup controller, once per hold episode | NATS-source Triggers | `natspkg.PickupHeldEventSubject` |
+| `<prefix>.events.knight.notready.<namespace>.<name>` | Knight controller, once per not-Ready episode | NATS-source Triggers | `natspkg.KnightNotReadyEventSubject` |
 | `<prefix>.dlq.<knight>.<taskId>` | operator dead-letter watcher | `GET /v1/dead-letters` | `deadletter.Subject` |
 
 ### Consumers

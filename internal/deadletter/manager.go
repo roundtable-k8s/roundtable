@@ -593,7 +593,56 @@ func (w *watcher) capture(ctx context.Context, e *Entry) error {
 	rtmetrics.TasksDeadLetteredTotal.WithLabelValues(w.cfg.Table, e.Knight, string(e.Reason)).Inc()
 	w.log.Info("Task dead-lettered", "taskId", e.TaskID, "knight", e.Knight,
 		"reason", e.Reason, "attempt", e.Attempt, "state", state)
+	if state == StateOpen {
+		w.publishEvent(ctx, e)
+	}
 	return nil
+}
+
+// publishEvent announces an open dead letter on the table's events stream
+// (<prefix>.events.deadletter.<knight>, #1157), so a NATS-source Trigger can
+// react to it. The message id is the entry's, so the advisory and the lost
+// result of one attempt announce it once. Best effort: the entry is already
+// stored, so a failed publish is only logged.
+func (w *watcher) publishEvent(ctx context.Context, e *Entry) {
+	ev := natspkg.TableEvent{
+		Event:   natspkg.EventDeadLetter,
+		Kind:    "DeadLetter",
+		Name:    e.TaskID,
+		Reason:  string(e.Reason),
+		Message: truncate(e.Error, maxEventMessage),
+		Table:   e.Table,
+		RunID:   e.RunID,
+		Chain:   e.ChainName,
+		Step:    e.StepName,
+		Knight:  e.Knight,
+		TaskID:  e.TaskID,
+		Time:    e.DeadLetteredAt,
+	}
+	body, err := json.Marshal(ev)
+	if err != nil {
+		return
+	}
+	subject := natspkg.DeadLetterEventSubject(w.cfg.Prefix, token(e.Knight))
+	msg := nats.NewMsg(subject)
+	msg.Data = body
+	msg.Header.Set("Content-Type", "application/json")
+	msg.Header.Set(jetstream.MsgIDHeader, "event-"+MsgID(e.TaskID, e.Attempt))
+	if _, err := w.js.PublishMsg(ctx, msg); err != nil {
+		w.log.Error(err, "Dead-letter event not published", "subject", subject, "taskId", e.TaskID)
+	}
+}
+
+// maxEventMessage bounds the error excerpt of a dead-letter event.
+const maxEventMessage = 500
+
+// truncate cuts s to at most n runes.
+func truncate(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n])
 }
 
 // resolve marks an open entry for taskID resolved: the task did finish
