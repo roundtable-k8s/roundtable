@@ -250,6 +250,9 @@ func (r *TriggerReconciler) fireMission(ctx context.Context, f missionFiring) (t
 	if f.late != "" {
 		return f.skip(triggerHandled, "%s", f.late)
 	}
+	if reason := minIntervalSkip(trg, f.now, f.manual); reason != "" {
+		return f.skip(triggerHandled, "%s", reason)
+	}
 
 	missions, err := r.listMissions(ctx, trg)
 	if err != nil {

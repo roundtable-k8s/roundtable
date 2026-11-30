@@ -729,6 +729,15 @@ type TriggerConcurrency struct {
 	// +kubebuilder:validation:Minimum=0
 	// +optional
 	MaxActive int32 `json:"maxActive,omitempty"`
+
+	// minIntervalSeconds is the least time, in seconds, between firings that
+	// start a run, counted from status.lastFiredAt. A firing inside the
+	// interval is skipped (recorded with a skipReason, not re-delivered), so
+	// a burst of events becomes one run. It applies under every policy; a
+	// run-now firing is exempt. 0 (the default) means no minimum.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	MinIntervalSeconds int32 `json:"minIntervalSeconds,omitempty"`
 }
 
 // TriggerSpec defines the desired state of Trigger.

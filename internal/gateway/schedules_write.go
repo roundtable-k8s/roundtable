@@ -353,6 +353,9 @@ func (s *Service) validateScheduleSpec(ctx context.Context, ns string, spec *aiv
 	if spec.Concurrency.MaxActive < 0 {
 		return fieldErr("spec.concurrency.maxActive", "must be at least 0")
 	}
+	if spec.Concurrency.MinIntervalSeconds < 0 {
+		return fieldErr("spec.concurrency.minIntervalSeconds", "must be at least 0")
+	}
 	if t := spec.TTLSecondsAfterFinished; t != nil && *t < 0 {
 		return fieldErr("spec.ttlSecondsAfterFinished", "must be at least 0")
 	}
