@@ -42,6 +42,9 @@ const (
 	DefaultKnightNotReadyEventAfter = 15 * time.Minute
 )
 
+// roundTableKind is the RoundTable kind (owner references, pickup.held).
+const roundTableKind = "RoundTable"
+
 // publishEvent publishes ev through p, best effort: a missing provider or
 // subject prefix skips it and a failed publish is logged.
 func publishEvent(ctx context.Context, p *natspkg.Provider, subject, msgID string, ev natspkg.TableEvent) bool {
@@ -110,13 +113,6 @@ func (r *IssuePickupReconciler) trackHold(ctx context.Context, rt *aiv1alpha1.Ro
 	h.published = publishEvent(ctx, r.NATS, subject, msgID, ev)
 }
 
-// notReadyEpisode is the Available condition transition a knight.notready
-// event was published for.
-type notReadyEpisode = time.Time
-
-// roundTableKind is the Kind of the RoundTable resource.
-const roundTableKind = "RoundTable"
-
 // knightNotReadyAfter is the knight.notready threshold.
 func (r *KnightReconciler) knightNotReadyAfter() time.Duration {
 	if r.NotReadyEventAfter > 0 {
@@ -142,16 +138,20 @@ func (r *KnightReconciler) checkNotReady(ctx context.Context, knight *aiv1alpha1
 		return 0
 	}
 	since := c.LastTransitionTime.Time
-	if v, ok := r.notReadyPublished.Load(key); ok && v.(notReadyEpisode).Equal(since) {
+	if v, ok := r.notReadyPublished.Load(key); ok && v.(time.Time).Equal(since) {
 		return 0
 	}
-	left := r.knightNotReadyAfter() - r.now().Sub(since)
-	if left > 0 {
-		return left
+	// Nothing to publish to: no wait either.
+	if r.NATS == nil {
+		return 0
 	}
 	prefix := r.tablePrefix(ctx, knight)
 	if prefix == "" {
 		return 0
+	}
+	after := r.knightNotReadyAfter()
+	if left := after - r.now().Sub(since); left > 0 {
+		return min(left, after) // a transition in the future (clock skew) waits one threshold
 	}
 	sinceUTC := since.UTC()
 	ev := natspkg.TableEvent{

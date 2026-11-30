@@ -173,3 +173,21 @@ func TestKnightReadyOrSuspendedPublishesNothing(t *testing.T) {
 		t.Fatalf("events = %d, want 0", n)
 	}
 }
+
+// Without a NATS provider there is nothing to publish, so no requeue; a
+// transition time ahead of the clock waits at most one threshold.
+func TestKnightNotReadyRequeueBounds(t *testing.T) {
+	t0 := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	now := t0.Add(-1000 * time.Hour)
+	r := newNotReadyReconciler(t, nil, &now)
+	r.NATS = nil
+	k := notReadyKnight(aiv1alpha1.KnightPhaseProvisioning, t0)
+	if left := r.checkNotReady(context.Background(), k); left != 0 {
+		t.Fatalf("requeue without NATS = %v, want 0", left)
+	}
+	_, p := newTableEventsNATS()
+	r.NATS = p
+	if left := r.checkNotReady(context.Background(), k); left != 15*time.Minute {
+		t.Fatalf("requeue with future transition = %v, want 15m", left)
+	}
+}
