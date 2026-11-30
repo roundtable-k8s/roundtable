@@ -1135,6 +1135,9 @@ func (r *TriggerReconciler) fire(ctx context.Context, nn types.NamespacedName, e
 		return skip(triggerHandled, "%s", late)
 	}
 
+	if reason := minIntervalSkip(trg, now, manual); reason != "" {
+		return skip(triggerHandled, "%s", reason)
+	}
 	active, err := r.activeRuns(ctx, trg)
 	if err != nil {
 		return triggerRetry, err
@@ -1232,6 +1235,23 @@ func (r *TriggerReconciler) fire(ctx context.Context, nn types.NamespacedName, e
 		r.event(trg, corev1.EventTypeNormal, "Fired", "Started run %s", name)
 	}
 	return triggerHandled, nil
+}
+
+// minIntervalSkip is why a firing inside spec.concurrency.minIntervalSeconds
+// of status.lastFiredAt (the last firing that started a run) is skipped, or ""
+// when it may fire. A run-now firing is exempt: someone asked for it.
+func minIntervalSkip(trg *aiv1alpha1.Trigger, now time.Time, manual *triggerManualFiring) string {
+	n := trg.Spec.Concurrency.MinIntervalSeconds
+	last := trg.Status.LastFiredAt
+	if n <= 0 || manual != nil || last == nil {
+		return ""
+	}
+	interval := time.Duration(n) * time.Second
+	if since := now.Sub(last.Time); since < interval {
+		return fmt.Sprintf("concurrency minIntervalSeconds %d: last fired at %s, next firing from %s",
+			n, last.UTC().Format(time.RFC3339), last.Add(interval).UTC().Format(time.RFC3339))
+	}
+	return ""
 }
 
 // noTableLabel is the table label of a signal with no table.

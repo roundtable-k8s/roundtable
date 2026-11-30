@@ -1,0 +1,70 @@
+# An orchestrator knight woken by events instead of a timer, plus one daily
+# sweep as a safety net. Needs the fleet-a RoundTable (roundtable-fleet.yaml,
+# createStreams: true) and an orchestrator Knight named merlin at that table.
+#
+# The operator publishes these on the table's events stream
+# (docs/events.md, "Events stream"): a chain that ended Failed or
+# PartiallySucceeded, a dead letter, a pickup chain whose pull request is still
+# open and unqueued or conflicting, issue pickup held for a repository, a
+# knight not Ready for too long. With none of them, nothing wakes merlin
+# between daily sweeps.
+#
+#   kubectl -n roundtable get trigger merlin-on-events      # Ready, Last Fired
+#   kubectl -n roundtable get trigger merlin-on-events \
+#     -o jsonpath='{.status.recentFirings}'                 # skipReason for a coalesced event
+apiVersion: ai.roundtable.io/v1alpha1
+kind: Trigger
+metadata:
+  name: merlin-on-events
+  namespace: roundtable
+spec:
+  roundTableRef: {name: fleet-a}
+  source:
+    nats:
+      subject: fleet-a.events.>
+  # Only the condition events: not the schedule, webhook or github inputs of
+  # other Triggers that share the stream.
+  when: >-
+    event.subject.startsWith("fleet-a.events.chain.") ||
+    event.subject.startsWith("fleet-a.events.deadletter.") ||
+    event.subject.startsWith("fleet-a.events.pickup.") ||
+    event.subject.startsWith("fleet-a.events.knight.notready.")
+  target:
+    knight:
+      name: merlin
+      task: |
+        Something on the table needs tending ({{ .Event.Subject }}):
+        {{ toJson .Event.Data }}
+        Check the whole table, not only this event: other events may have
+        been coalesced into this run.
+      timeoutSeconds: 1800
+  concurrency:
+    # One run at a time, and at most one run per 15 minutes: a burst of
+    # events (a sibling merge that conflicts five PRs) becomes one run. An
+    # event inside the interval is skipped, not queued; the run it would
+    # have started is the one already sent, which sees the whole table.
+    policy: Forbid
+    minIntervalSeconds: 900
+---
+# The safety net: once a day for what no event can see (an open pull request
+# with no chain at all).
+apiVersion: ai.roundtable.io/v1alpha1
+kind: Trigger
+metadata:
+  name: merlin-daily-sweep
+  namespace: roundtable
+spec:
+  source:
+    schedule:
+      cron: "0 6 * * *"
+      timeZone: Etc/UTC
+      startingDeadlineSeconds: 3600
+  target:
+    knight:
+      name: merlin
+      task: |
+        Daily sweep for {{ .Event.Time.Format "2006-01-02" }}: look for open
+        pull requests, issues and runs that no event reported, and tend them.
+      timeoutSeconds: 1800
+  concurrency:
+    policy: Forbid

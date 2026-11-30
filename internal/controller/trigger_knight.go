@@ -166,6 +166,9 @@ func (r *TriggerReconciler) fireKnight(ctx context.Context, f knightFiring) (tri
 		return triggerRetry, errors.New(msg)
 	}
 
+	if reason := minIntervalSkip(trg, f.now, f.manual); reason != "" {
+		return f.skip(triggerHandled, "%s", reason)
+	}
 	// Concurrency: the tasks without a result are the active runs. They
 	// are tracked in status.activeRuns, read uncached with the Trigger.
 	svc, err := r.taskService(ctx)

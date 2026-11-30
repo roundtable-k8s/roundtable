@@ -1774,6 +1774,42 @@ var _ = Describe("Trigger controller", func() {
 			Expect(sent[1].TaskID).NotTo(Equal(sent[0].TaskID))
 		})
 
+		It("coalesces a burst of events into one task with minIntervalSeconds, and fires again after it", func() {
+			got := tasks()
+			subject := prefix + ".events.burst"
+			natsTrigger("kt-burst", subject, func(s *aiv1alpha1.TriggerSpec) {
+				s.Target = knightTarget(`Tend the table ({{ .Event.Subject }})`)
+				s.Input = ""
+				s.Concurrency.Policy = aiv1alpha1.TriggerConcurrencyForbid
+				s.Concurrency.MinIntervalSeconds = 300
+			})
+			Expect(consumerExists(getTrigger("kt-burst").Status.Consumer)).To(BeTrue())
+			start := clock
+
+			publish(subject, "burst-0", `{"n":0}`)
+			var sent []natspkg.TaskPayload
+			Eventually(func() int { sent = got(); return len(sent) }, "10s").Should(Equal(1))
+			Eventually(func() []aiv1alpha1.TriggerFiring { return getTrigger("kt-burst").Status.RecentFirings }, "10s").Should(HaveLen(1))
+			// The task ends quickly: Forbid alone would let the next event fire.
+			publishResult(sent[0].TaskID, `{"taskId":"`+sent[0].TaskID+`","output":"done"}`)
+			for i := 1; i < 10; i++ {
+				clock = start.Add(time.Duration(i) * 10 * time.Second)
+				publish(subject, fmt.Sprintf("burst-%d", i), fmt.Sprintf(`{"n":%d}`, i))
+				Eventually(func() []aiv1alpha1.TriggerFiring { return getTrigger("kt-burst").Status.RecentFirings }, "10s").Should(HaveLen(i + 1))
+			}
+			Consistently(func() []natspkg.TaskPayload { return got() }, "200ms").Should(HaveLen(1))
+			st := getTrigger("kt-burst").Status
+			Expect(st.RecentFirings[0].SkipReason).To(HavePrefix("concurrency minIntervalSeconds 300: last fired at "))
+			Expect(firings("kt-burst", "nats", "started")).To(Equal(1.0))
+			Expect(firings("kt-burst", "nats", "skipped")).To(Equal(9.0))
+
+			// An event after an idle period fires at once.
+			clock = start.Add(10 * time.Minute)
+			publish(subject, "after-idle", `{"n":10}`)
+			Eventually(func() int { sent = got(); return len(sent) }, "10s").Should(Equal(2))
+			Expect(sent[1].TaskID).NotTo(Equal(sent[0].TaskID))
+		})
+
 		It("keeps the other tasks' outcomes when one task lookup fails", func() {
 			got := tasks()
 			t := scheduleKnightTrigger("kt-lookup", nil)
