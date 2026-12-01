@@ -150,7 +150,7 @@ setup-test-e2e: ## Set up a Kind cluster for e2e tests if it does not exist
 # TIER selects the e2e scenarios (Ginkgo labels in test/e2e). E2E_TIERS lists the
 # tiers that exist; test/e2e/tiers_test.go fails when it drifts from the tier
 # constants in e2e_suite_test.go. Needs docker, kind, helm and kubectl; see CONTRIBUTING.md.
-E2E_TIERS := core trace trigger lost restart gateway chain schedule mission github webhook
+E2E_TIERS := core trace trigger lost restart gateway chain schedule mission github webhook trial
 define E2E_TIER_HELP
 core      the default: operator, NATS, Helm chart and a Chain run on the stub knight
 trace     the Chain trace case
@@ -163,6 +163,7 @@ schedule  a scheduled Trigger created, run now, suspended and deleted through th
 mission   a meta-Mission planned by the stub knight runs to Succeeded
 github    issue pickup on the trigger engine against a stub GitHub API
 webhook   an HTTP POST to a webhook Trigger on the gateway starting one Chain run
+trial     the live Grafana Tempo trial of the Chain trace (pulls Tempo from Docker Hub)
 all       every tier above
 endef
 export E2E_TIER_HELP
