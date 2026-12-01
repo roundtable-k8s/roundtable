@@ -100,10 +100,6 @@ spec:
       {{- . | nindent 6 }}
       {{- end }}
       {{- $sc := mergeOverwrite (dict "runAsNonRoot" true "seccompProfile" (dict "type" "RuntimeDefault")) (deepCopy (.Values.dashboard.podSecurityContext | default dict)) }}
-      {{- if and .Values.dashboard.vault.enabled (not (hasKey $sc "fsGroup")) }}
-      {{- $_ := set $sc "fsGroup" ($sc.runAsGroup | default 65532) }}
-      {{- $_ := set $sc "fsGroupChangePolicy" ($sc.fsGroupChangePolicy | default "OnRootMismatch") }}
-      {{- end }}
       securityContext:
         {{- toYaml $sc | nindent 8 }}
       containers:
@@ -169,9 +165,14 @@ spec:
       {{- if or .Values.dashboard.vault.enabled .Values.gateway.enabled }}
       volumes:
         {{- if .Values.dashboard.vault.enabled }}
+        # Read-only on the volume, not only on the container's mount: the
+        # dashboard never writes to the vault, and the kubelet applies a pod's
+        # fsGroup to every volume that is not read-only, changing the group of
+        # each file in a vault other pods share.
         - name: vault
           persistentVolumeClaim:
             claimName: {{ .Values.dashboard.vault.claimName }}
+            readOnly: true
         {{- end }}
         {{- if .Values.gateway.enabled }}
         # Mounted as a file (not an env var) so a rotated token reaches the
