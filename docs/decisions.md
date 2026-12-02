@@ -8,7 +8,7 @@ This is a record, not a design document. Where the owner is quoted, the words ar
 
 - **Cite the number**: "decision 8", "decision 30". Issues and pull requests already do.
 - A later decision can replace an earlier one. When it does, both entries say so: the old one is marked **Superseded by N** and the new one says **Supersedes M**. Nothing is deleted.
-- **Status** marks each decision: **Standing** (in force, work may be open), **Done** (the work it led to is merged), **Parked**, or **Superseded**. Status was checked against the linked issues on 2026-11-25. No decision is superseded yet; decisions 25, 30 and 32 refine or extend earlier ones.
+- **Status** marks each decision: **Standing** (in force, work may be open), **Done** (the work it led to is merged), **Parked**, or **Superseded**. Status was checked against the linked issues on 2026-11-25. No decision is superseded yet; decisions 25, 30 and 32 refine or extend earlier ones, and decision 33 resolves the backend choice that decisions 17 and 18 parked.
 - The register does not change decisions. To change one, add a new decision as described below.
 
 ## How a decision is added
@@ -172,12 +172,12 @@ Without them there is no way to tell where something went wrong.
 - The owner: "spend some cycles to come up with one polished standard". That is the #154 conventions work, done properly, as its own effort.
 
 ### 17. OTel did not work out of the box (fact as of 2026-11-24)
-*2026-11-24. Status: Parked for the backend choice; the facts have since moved on (see [observability](observability.md)).*
+*2026-11-24. Status: the backend choice was parked here and is resolved by decision 33; the facts have since moved on (see [observability](observability.md)).*
 
 - No component emitted OTel yet: operator, gateway, dashboard, pi-knight and claude-knight had no OTel SDK.
 - The cluster had no trace backend or collector. It had Prometheus, VictoriaLogs plus fluent-bit, and Grafana.
 - Claude Code has its own built-in OTel export, which claude-knight could switch on (claude-knight#2).
-- **Backend choice: PARKED** until a clear winner exists (Tempo vs an LLM viewer such as Langfuse or Phoenix vs both).
+- **Backend choice: PARKED** until a clear winner exists (Tempo vs an LLM viewer such as Langfuse or Phoenix vs both). Resolved on 2026-12-02 by decision 33.
 - Still instrument with vendor-neutral OTel (GenAI conventions) and put a collector in front, so the backend can be plugged in later without code changes.
 
 ### 18. One polished, opinionated observability standard for agent fleets
@@ -187,7 +187,7 @@ Round Table defines one standard, the way ELK, Prometheus + Grafana or the Victo
 
 - It covers collection (OTel collector), metrics, logs, traces with prompt content, dashboards and alerts, all with one naming scheme and the table as a dimension.
 - It ships with the platform: a chart option, companion chart or recipe.
-- It needs dedicated evaluation cycles (a spike issue). The backend pick stays parked until it is clear, but the evaluation starts.
+- It needs dedicated evaluation cycles (a spike issue). The backend pick stays parked until it is clear, but the evaluation starts. The pick was made on 2026-12-02: decision 33.
 
 ### Open at the time of the first session
 
@@ -288,3 +288,14 @@ Nothing that publishes the gateway outside the cluster is built now. The owner's
 - Before anyone builds #235, check whether Envoy AI Gateway or Cloudflare Access already provides the per-tool authorisation and rate limits (decision 30).
 - #234 (NATS users and permissions for every component) moved to M7, next to #170, because it is useful without public exposure.
 - Decision 6 stands for everything inside the cluster: the gateway is still the primary interface. Only its last bullet, exposing the API safely outside the cluster, waits.
+
+### 33. The trace store is VictoriaTraces; Arize Phoenix is ruled out
+*2026-12-02, given by the owner on #385. Status: Standing. Resolves the backend choice parked in decisions 17 and 18. Affects #385 and `docs/design/observability-standard.md`.*
+
+The owner made the pick after reading the desk comparison and the Tempo trial results (#768). The words quoted are from [their comment on #385](https://github.com/roundtable-k8s/roundtable/issues/385#issuecomment-7352029589).
+
+- **Phoenix gets no trial and is not an optional add-on.** "Arize Phoenix is ruled out. Elastic License 2.0 is not an OSI open-source licence, so it fails criterion 4 read strictly." If an LLM-aware viewer is wanted later, the Apache-licensed ones (OpenLIT, Opik) are evaluated.
+- **"The trace store is VictoriaTraces", not Tempo, "read in Grafana through its Jaeger query API".** Reasons given: "Apache-2.0, a single light binary, and it sits with the VictoriaLogs and vmalert the owner's cluster already runs." Accepted cost: "it is a v0.x line whose storage format may change, and it has no LLM view." Tempo stays the documented alternative, since its trial passed.
+- **First rollout on the owner's cluster: the dev table and the cluster table only.** The personal table stays off (`spec.telemetry.disabled: true`) "until access and retention have been lived with, because its prompts hold notes, feeds and finance."
+- **Retention: 14 days**, one global setting.
+- Still open on #385: VictoriaTraces has had no live trial with Round Table's spans (the Tempo trial, #768, is the template), and the shortlist and "Both?" sections of `docs/design/observability-standard.md` need rewriting around this choice.
