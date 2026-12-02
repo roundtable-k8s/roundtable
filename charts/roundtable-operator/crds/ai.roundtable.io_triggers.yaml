@@ -24,7 +24,7 @@ spec:
       type: string
     - jsonPath: .status.nextScheduledAt
       name: Next
-      type: date
+      type: string
     - jsonPath: .spec.source.schedule.timeZone
       name: Time Zone
       priority: 1

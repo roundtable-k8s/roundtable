@@ -936,7 +936,7 @@ type TriggerStatus struct {
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:shortName=trg,categories=roundtable
 // +kubebuilder:printcolumn:name="Schedule",type=string,JSONPath=`.spec.source.schedule.cron`
-// +kubebuilder:printcolumn:name="Next",type=date,JSONPath=`.status.nextScheduledAt`
+// +kubebuilder:printcolumn:name="Next",type=string,JSONPath=`.status.nextScheduledAt`
 // +kubebuilder:printcolumn:name="Time Zone",type=string,JSONPath=`.spec.source.schedule.timeZone`,priority=1
 // +kubebuilder:printcolumn:name="Last Scheduled",type=date,JSONPath=`.status.lastScheduledAt`,priority=1
 // +kubebuilder:printcolumn:name="Chain",type=string,JSONPath=`.spec.target.chainRef.name`

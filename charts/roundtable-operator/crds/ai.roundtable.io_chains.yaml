@@ -30,7 +30,7 @@ spec:
       type: string
     - jsonPath: .status.nextScheduledAt
       name: Next
-      type: date
+      type: string
     - jsonPath: .status.runsCompleted
       name: Runs
       type: integer
