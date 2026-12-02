@@ -969,7 +969,7 @@ type ChainStatus struct {
 // +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
 // +kubebuilder:printcolumn:name="Schedule",type=string,JSONPath=`.spec.schedule`
 // +kubebuilder:printcolumn:name="TimeZone",type=string,JSONPath=`.spec.timeZone`
-// +kubebuilder:printcolumn:name="Next",type=date,JSONPath=`.status.nextScheduledAt`
+// +kubebuilder:printcolumn:name="Next",type=string,JSONPath=`.status.nextScheduledAt`
 // +kubebuilder:printcolumn:name="Runs",type=integer,JSONPath=`.status.runsCompleted`
 // +kubebuilder:printcolumn:name="Table",type=string,JSONPath=`.spec.roundTableRef.name`,priority=1
 // +kubebuilder:printcolumn:name="Message",type=string,JSONPath=`.status.conditions[?(@.type=="Complete")].message`,priority=1
