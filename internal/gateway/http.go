@@ -549,8 +549,11 @@ func writeError(w http.ResponseWriter, err error) {
 
 // TokenAuth checks "Authorization: Bearer <token>" against the tokens in a
 // file (one per line, so a Secret can hold the old and new token during a
-// rotation). A line is "<token>" or "<name> <token>"; the name (default
-// "token") is the caller recorded for requests with that token. The file is
+// rotation). A line is "<token>", "<name> <token>" or
+// "<name> <token> tables=<t1>,<t2>"; the name (default "token") is the caller
+// recorded for requests with that token, and tables= limits the token to the
+// named RoundTables ("namespace/name", or a bare name in the gateway's
+// namespace). A token without tables= reaches every table. The file is
 // re-read at most every refresh interval, so a rotated Secret takes effect
 // without a restart.
 //
@@ -575,6 +578,8 @@ type TokenAuth struct {
 type staticToken struct {
 	hash [32]byte
 	name string
+	// tables are the token's RoundTable grants; nil is unrestricted.
+	tables []string
 }
 
 // defaultTokenName is the caller of a static token whose line has no name.
@@ -605,18 +610,32 @@ func (a *TokenAuth) load() error {
 			continue
 		}
 		name, tok := defaultTokenName, line
-		if fields := strings.Fields(line); len(fields) == 2 {
+		var tables []string
+		fields := strings.Fields(line)
+		switch {
+		case len(fields) == 2 && strings.HasPrefix(fields[1], tablesField):
+			return fmt.Errorf("token file %s: a token limited to RoundTables (tables=) must be named: \"<name> <token> tables=...\"", a.path)
+		case len(fields) == 3:
+			v, ok := strings.CutPrefix(fields[2], tablesField)
+			if !ok {
+				return fmt.Errorf("token file %s: the third field of a line is tables=<t1>,<t2>", a.path)
+			}
+			if tables, err = parseTableGrants(v); err != nil {
+				return fmt.Errorf("token file %s: %v", a.path, err)
+			}
+			fallthrough
+		case len(fields) == 2:
 			name, tok = fields[0], fields[1]
 			if !tokenNameRE.MatchString(name) {
 				return fmt.Errorf("token file %s: token names are letters, digits, '.', '_' and '-' (at most 63)", a.path)
 			}
-		} else if len(fields) > 2 {
-			return fmt.Errorf("token file %s: a line is \"<token>\" or \"<name> <token>\"", a.path)
+		case len(fields) > 3:
+			return fmt.Errorf("token file %s: a line is \"<token>\", \"<name> <token>\" or \"<name> <token> tables=<t1>,<t2>\"", a.path)
 		}
 		if len(tok) < minTokenLength {
 			return fmt.Errorf("token file %s: tokens must be at least %d characters", a.path, minTokenLength)
 		}
-		tokens = append(tokens, staticToken{hash: sha256.Sum256([]byte(tok)), name: name})
+		tokens = append(tokens, staticToken{hash: sha256.Sum256([]byte(tok)), name: name, tables: tables})
 	}
 	if len(tokens) == 0 {
 		return fmt.Errorf("token file %s holds no token", a.path)
@@ -628,6 +647,12 @@ func (a *TokenAuth) load() error {
 
 // match returns the name of the static token tok, if it is one.
 func (a *TokenAuth) match(tok string) (string, bool) {
+	t, ok := a.matchToken(tok)
+	return t.name, ok
+}
+
+// matchToken returns the static token tok, if it is one.
+func (a *TokenAuth) matchToken(tok string) (staticToken, bool) {
 	a.mu.Lock()
 	if time.Since(a.loadedAt) > a.refresh {
 		// Keep the last good tokens if the file is briefly unreadable or
@@ -641,13 +666,14 @@ func (a *TokenAuth) match(tok string) (string, bool) {
 
 	// Compare fixed-size hashes in constant time, always against every token.
 	h := sha256.Sum256([]byte(tok))
-	name, found := "", false
+	var match staticToken
+	found := false
 	for i := range tokens {
 		if subtle.ConstantTimeCompare(h[:], tokens[i].hash[:]) == 1 && !found {
-			name, found = tokens[i].name, true
+			match, found = tokens[i], true
 		}
 	}
-	return name, found
+	return match, found
 }
 
 func (a *TokenAuth) valid(tok string) bool {
@@ -657,8 +683,8 @@ func (a *TokenAuth) valid(tok string) bool {
 
 // authenticate returns the caller presenting tok.
 func (a *TokenAuth) authenticate(r *http.Request, tok string) (Caller, error) {
-	if name, ok := a.match(tok); ok {
-		return Caller{Kind: CallerToken, Name: name}, nil
+	if t, ok := a.matchToken(tok); ok {
+		return Caller{Kind: CallerToken, Name: t.name, Tables: t.tables}, nil
 	}
 	if a.ServiceAccounts == nil || tok == "" {
 		return Caller{}, unauthenticated("unknown token")

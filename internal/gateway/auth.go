@@ -63,6 +63,10 @@ type Caller struct {
 	// Name is "<namespace>/<name>" for a ServiceAccount, the token's name for
 	// a static token.
 	Name string
+	// Tables are the RoundTables a static token is limited to
+	// ("namespace/name", or a bare name in the gateway's namespace). nil is
+	// unrestricted (every ServiceAccount and every token without tables=).
+	Tables []string
 }
 
 // String is the caller as recorded in logs, task records and the
