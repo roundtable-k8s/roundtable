@@ -325,6 +325,9 @@ func (s *Service) buildMission(ctx context.Context, ns string, req StartMissionR
 	if err := s.getObject(ctx, ns, req.RoundTable, "RoundTable", rt); err != nil {
 		return nil, err
 	}
+	if err := s.checkMissionRefs(ctx, ns, req); err != nil {
+		return nil, err
+	}
 	m := &aiv1alpha1.Mission{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      newMissionName(),

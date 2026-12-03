@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -202,5 +203,33 @@ func (s *Service) checkMission(ctx context.Context, m *aiv1alpha1.Mission) error
 		return s.refuse(ctx, fmt.Sprintf("mission %s/%s", m.Namespace, m.Name), "mission's RoundTable is not granted")
 	}
 	setRequestTable(ctx, aiv1alpha1.RefName(m.Spec.RoundTableRef))
+	return nil
+}
+
+// checkMissionRefs refuses a restricted caller's mission that names a knight
+// or chain it may not reach, so a mission on a granted table cannot pull in
+// work from another one.
+func (s *Service) checkMissionRefs(ctx context.Context, ns string, req StartMissionRequest) error {
+	if !restricted(ctx) {
+		return nil
+	}
+	knights := slices.Clone(req.Knights)
+	if req.Planner != nil && req.Planner.Knight != "" {
+		knights = append(knights, req.Planner.Knight)
+	}
+	for _, k := range knights {
+		if err := s.checkKnight(ctx, ns, k); err != nil {
+			return err
+		}
+	}
+	for _, ref := range req.Chains {
+		c := &aiv1alpha1.Chain{}
+		if err := s.getObject(ctx, ns, ref.Name, "Chain", c); err != nil {
+			return err
+		}
+		if err := s.checkChain(ctx, "chain", c); err != nil {
+			return err
+		}
+	}
 	return nil
 }
