@@ -140,11 +140,37 @@ a table directly is `403`. Each refusal is logged (`Refused request:
 RoundTable not granted`) with the caller and the reason, and the request
 log's `table` field is filled for these calls.
 
-Schedules, schedule runs, dead letters and `POST
-/v1/triggers/{namespace}/{name}/fire` are not open to limited tokens yet:
-their lists are empty, gets and actions answer `404`, and creating a schedule
-or suspending or resuming a table's schedules answers `403`. The same rules
-apply through `/mcp`, whose tools call the same operations.
+**Schedules.** A limited token reaches a schedule only when its target is on
+a granted table and, if the Trigger sets `roundTableRef`, that table is
+granted too. Both are needed because the controller runs a schedule on its
+target's table (the target chain's `roundTableRef`, else the knight's table)
+before the Trigger's own `roundTableRef`, so a granted `roundTableRef` on an
+ungranted target would otherwise run work on a table the token cannot reach.
+A chain target without `roundTableRef` counts as granted when every step's
+knight is on a granted table; a mission target runs on the Trigger's
+`roundTableRef`, which must be granted, and every knight, planner knight and
+chain the mission names must be granted too, as for `POST /v1/missions`. A schedule whose target cannot be
+resolved is not granted.
+
+- List schedules (and `list_schedules`) returns only granted schedules, never
+  `403`.
+- Get, manifest, next, suspend, resume, run now, replace, delete, a
+  schedule's runs and a run's result, and `POST
+  /v1/triggers/{namespace}/{name}/fire`, answer `404` for a schedule that is
+  not granted.
+- Creating or replacing a schedule whose target is not granted answers `403`:
+  the request names the target itself.
+- Suspending or resuming a table's schedules answers `403` for an ungranted
+  `table`; for a granted one it changes only granted schedules.
+
+**Dead letters.** A dead letter is on the RoundTable it was dead-lettered on:
+the `<table>.` prefix of its key, confirmed by the table recorded in the entry
+(a table name may itself contain a dot). List returns only granted entries
+(`total` counts only those); get and retry answer `404` for an entry on an
+ungranted table. A task ID dead-lettered on several tables is ambiguous only
+among the granted ones.
+
+The same rules apply through `/mcp`, whose tools call the same operations.
 
 In-cluster workloads can instead send their own Kubernetes ServiceAccount
 token (`gateway.serviceAccountAuth`, on by default), see

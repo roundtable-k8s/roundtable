@@ -168,9 +168,6 @@ func (s *Service) ListSchedules(ctx context.Context, f ScheduleFilter) ([]*Sched
 	if !s.SchedulesEnabled() {
 		return nil, errSchedulesDisabled
 	}
-	if restricted(ctx) {
-		return []*ScheduleView{}, nil
-	}
 	ns, err := s.namespace(f.Namespace)
 	if err != nil {
 		return nil, err
@@ -189,6 +186,9 @@ func (s *Service) ListSchedules(ctx context.Context, f ScheduleFilter) ([]*Sched
 	knightTable := s.knightTables(ctx, ns)
 	out := make([]*ScheduleView, 0, len(schedules))
 	for _, t := range schedules {
+		if _, ok := s.scheduleGrant(ctx, s.Schedules, ns, &t.Spec); !ok {
+			continue
+		}
 		v := scheduleView(t, tables, knightTable)
 		if f.Table != "" && v.Table != f.Table {
 			continue
@@ -218,14 +218,11 @@ func (s *Service) ScheduleManifest(ctx context.Context, namespace, name string) 
 	return scheduleManifest(t)
 }
 
-// fetchSchedule reads a Trigger with a schedule source; anything else is a
-// 404.
+// fetchSchedule reads a Trigger with a schedule source; anything else, or a
+// schedule on a table the caller is not granted, is a 404.
 func (s *Service) fetchSchedule(ctx context.Context, namespace, name string) (*aiv1alpha1.Trigger, error) {
 	if !s.SchedulesEnabled() {
 		return nil, errSchedulesDisabled
-	}
-	if restricted(ctx) {
-		return nil, s.scopedNotFound(ctx, fmt.Sprintf("schedule %s/%s", namespace, name))
 	}
 	ns, err := s.namespace(namespace)
 	if err != nil {
@@ -240,6 +237,9 @@ func (s *Service) fetchSchedule(ctx context.Context, namespace, name string) (*a
 	}
 	if !isSchedule(t) {
 		return nil, fmt.Errorf("%w: schedule %s/%s", ErrNotFound, ns, name)
+	}
+	if err := s.authorizeSchedule(ctx, s.Schedules, t); err != nil {
+		return nil, err
 	}
 	return t, nil
 }

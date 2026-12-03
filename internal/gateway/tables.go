@@ -23,7 +23,9 @@ import (
 	"slices"
 	"strings"
 
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	aiv1alpha1 "github.com/roundtable-k8s/roundtable/api/v1alpha1"
 )
@@ -183,18 +185,110 @@ func (s *Service) taskGranted(ctx context.Context, rec *TaskRecord) bool {
 	return rec.Knight != "" && rec.Namespace != "" && s.knightGranted(ctx, rec.Namespace, rec.Knight)
 }
 
-// scopedNotFound answers a restricted caller on the entry points that do
-// not check table grants yet (schedules, schedule runs, dead letters and
-// trigger fires): they fail closed.
-func (s *Service) scopedNotFound(ctx context.Context, what string) error {
-	return s.refuse(ctx, what, "schedules, dead letters and triggers are not available to a token limited to RoundTables")
+// scheduleGrant decides whether the restricted caller of ctx may reach a
+// schedule with spec in ns, and returns the table to record for the request.
+//
+// The controller runs a schedule on its target's table (the target chain's
+// roundTableRef, else the knight's table) before the Trigger's own
+// roundTableRef, so the caller needs both: the target must be granted and so
+// must spec.roundTableRef when set. A mission target runs on spec.roundTableRef,
+// which it must therefore name. A chain target without a roundTableRef is
+// granted when every step's knight is (chainGranted). r reads the target Chain.
+func (s *Service) scheduleGrant(ctx context.Context, r client.Reader, ns string, spec *aiv1alpha1.TriggerSpec) (string, bool) {
+	if !restricted(ctx) {
+		return "", true
+	}
+	own := aiv1alpha1.RefName(spec.RoundTableRef)
+	if own != "" && !s.tableGranted(ctx, ns, own) {
+		return own, false
+	}
+	switch target := spec.Target; {
+	case target.Knight != nil:
+		table, ok := s.knightGrant(ctx, ns, target.Knight.Name)
+		return table, ok
+	case target.ChainRef != nil && target.ChainRef.Name != "" && r != nil:
+		c := &aiv1alpha1.Chain{}
+		if err := r.Get(ctx, types.NamespacedName{Namespace: ns, Name: target.ChainRef.Name}, c); err != nil {
+			return own, false
+		}
+		if t := chainTable(c); t != "" {
+			return t, s.chainGranted(ctx, c)
+		}
+		return own, s.chainGranted(ctx, c)
+	case target.Mission != nil:
+		// The mission runs on roundTableRef, but it may also name knights, a
+		// planner and chains: like StartMission, each must be granted.
+		return own, own != "" && s.missionTargetRefsGranted(ctx, r, ns, target.Mission)
+	}
+	return own, false
 }
 
-// scopedForbidden is scopedNotFound for a create that names its target.
-func (s *Service) scopedForbidden(ctx context.Context, what string) error {
-	s.Log.Info("Refused request: RoundTable not granted", "caller", callerName(ctx), "object", what,
-		"reason", "schedules are not available to a token limited to RoundTables")
-	return fmt.Errorf("%w: %s is not available to a token limited to RoundTables", ErrForbidden, what)
+// missionTargetRefsGranted reports whether every knight, planner knight and
+// chain a mission target names is granted (the check checkMissionRefs makes
+// for StartMission). A chain that cannot be read is not granted.
+func (s *Service) missionTargetRefsGranted(ctx context.Context, r client.Reader, ns string, m *aiv1alpha1.TriggerMissionTarget) bool {
+	knights := slices.Clone(m.Knights)
+	if m.Planner != nil && m.Planner.Knight != "" {
+		knights = append(knights, m.Planner.Knight)
+	}
+	for _, k := range knights {
+		if !s.knightGranted(ctx, ns, k) {
+			return false
+		}
+	}
+	for _, ref := range m.Chains {
+		if r == nil {
+			return false
+		}
+		c := &aiv1alpha1.Chain{}
+		if err := r.Get(ctx, types.NamespacedName{Namespace: ns, Name: ref.Name}, c); err != nil || !s.chainGranted(ctx, c) {
+			return false
+		}
+	}
+	return true
+}
+
+// authorizeSchedule refuses (404) a schedule whose table the restricted
+// caller may not reach, and fills the request's table.
+func (s *Service) authorizeSchedule(ctx context.Context, r client.Reader, t *aiv1alpha1.Trigger) error {
+	table, ok := s.scheduleGrant(ctx, r, t.Namespace, &t.Spec)
+	if !ok {
+		return s.refuse(ctx, fmt.Sprintf("schedule %s/%s", t.Namespace, t.Name), "schedule's RoundTable is not granted")
+	}
+	if table != "" {
+		setRequestTable(ctx, table)
+	}
+	return nil
+}
+
+// authorizeScheduleSpec refuses (403) a create or replace whose target is
+// not granted: the request names the target itself.
+func (s *Service) authorizeScheduleSpec(ctx context.Context, ns string, spec *aiv1alpha1.TriggerSpec) error {
+	table, ok := s.scheduleGrant(ctx, s.Schedules, ns, spec)
+	if !ok {
+		s.Log.Info("Refused request: RoundTable not granted", "caller", callerName(ctx),
+			"namespace", ns, "reason", "the schedule's target is not on a granted RoundTable")
+		return fmt.Errorf("%w: the schedule's target is not on a RoundTable granted to this token", ErrForbidden)
+	}
+	if table != "" {
+		setRequestTable(ctx, table)
+	}
+	return nil
+}
+
+// deadLetterGranted reports whether the caller may reach a dead-letter
+// record. Its key is <table>.<taskId> and both parts may contain dots, so the
+// record is granted when any split at a dot names a granted table.
+func (s *Service) deadLetterGranted(ctx context.Context, ns string, r DeadLetterRecord) bool {
+	if !restricted(ctx) {
+		return true
+	}
+	for i, ch := range r.Key {
+		if ch == '.' && i > 0 && s.tableGranted(ctx, ns, r.Key[:i]) {
+			return true
+		}
+	}
+	return false
 }
 
 // checkRun is checkChain for a run copy, and fills the request's table.

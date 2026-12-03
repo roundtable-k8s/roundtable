@@ -92,9 +92,6 @@ type RetryResult struct {
 // ListDeadLetters returns dead-letter entries, newest first, capped at the
 // limit, and the number of entries matching the filters before the cap.
 func (s *Service) ListDeadLetters(ctx context.Context, f DeadLetterFilter) ([]*DeadLetterView, int, error) {
-	if restricted(ctx) {
-		return []*DeadLetterView{}, 0, nil
-	}
 	recs, err := s.Bus.DeadLetterRecords(ctx)
 	if err != nil {
 		return nil, 0, fmt.Errorf("%w: %v", ErrUnavailable, err)
@@ -103,11 +100,29 @@ func (s *Service) ListDeadLetters(ctx context.Context, f DeadLetterFilter) ([]*D
 	if limit <= 0 || limit > maxDeadLetterListLimit {
 		limit = maxDeadLetterListLimit
 	}
+	ns := s.Opts.Namespace
 	recs = slices.DeleteFunc(recs, func(r DeadLetterRecord) bool {
-		return (f.Knight != "" && r.Knight != f.Knight) ||
+		return !s.deadLetterGranted(ctx, ns, r) ||
+			(f.Knight != "" && r.Knight != f.Knight) ||
 			(f.Reason != "" && string(r.Reason) != f.Reason) ||
 			(f.State != "" && string(r.State) != f.State)
 	})
+	if restricted(ctx) {
+		// The entry's own table is authoritative where the key split is not
+		// (both parts may contain dots).
+		var ferr error
+		recs = slices.DeleteFunc(recs, func(r DeadLetterRecord) bool {
+			e, err := s.Bus.DeadLetterEntry(ctx, r.Subject)
+			if err != nil {
+				ferr = err
+				return true
+			}
+			return e != nil && e.Table != "" && !s.tableGranted(ctx, ns, e.Table)
+		})
+		if ferr != nil {
+			return nil, 0, fmt.Errorf("%w: %v", ErrUnavailable, ferr)
+		}
+	}
 	slices.SortFunc(recs, func(a, b DeadLetterRecord) int { return deadLetteredTime(b).Compare(deadLetteredTime(a)) })
 	total := len(recs)
 	if len(recs) > limit {
@@ -140,10 +155,7 @@ var retrySuffix = regexp.MustCompile(`-r\d+$`)
 
 // GetDeadLetter returns one entry including its original task payload.
 func (s *Service) GetDeadLetter(ctx context.Context, taskID, table string) (*DeadLetterView, error) {
-	if restricted(ctx) {
-		return nil, s.scopedNotFound(ctx, fmt.Sprintf("dead letter %q", taskID))
-	}
-	rec, e, err := s.findDeadLetter(ctx, taskID, table)
+	rec, e, err := s.findDeadLetter(ctx, s.Opts.Namespace, taskID, table)
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +163,10 @@ func (s *Service) GetDeadLetter(ctx context.Context, taskID, table string) (*Dea
 }
 
 // findDeadLetter loads the state record and body of the entry for taskID.
-func (s *Service) findDeadLetter(ctx context.Context, taskID, table string) (*DeadLetterRecord, *deadletter.Entry, error) {
+//
+// For a restricted caller, entries on tables of namespace ns it is not granted
+// are left out, so they are a 404 and never make a task ID ambiguous.
+func (s *Service) findDeadLetter(ctx context.Context, ns, taskID, table string) (*DeadLetterRecord, *deadletter.Entry, error) {
 	if !taskIDPattern.MatchString(taskID) {
 		return nil, nil, fmt.Errorf("%w: dead letter %q", ErrNotFound, taskID)
 	}
@@ -160,13 +175,21 @@ func (s *Service) findDeadLetter(ctx context.Context, taskID, table string) (*De
 		return nil, nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	var matches []DeadLetterRecord
+	refused := false
 	for _, r := range recs {
 		if strings.HasSuffix(r.Key, "."+taskID) && (table == "" || r.Key == table+"."+taskID) {
+			if !s.deadLetterGranted(ctx, ns, r) {
+				refused = true
+				continue
+			}
 			matches = append(matches, r)
 		}
 	}
 	switch len(matches) {
 	case 0:
+		if refused {
+			return nil, nil, s.refuse(ctx, fmt.Sprintf("dead letter %q", taskID), "dead letter's RoundTable is not granted")
+		}
 		return nil, nil, fmt.Errorf("%w: dead letter %q", ErrNotFound, taskID)
 	case 1:
 	default:
@@ -176,7 +199,20 @@ func (s *Service) findDeadLetter(ctx context.Context, taskID, table string) (*De
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
+	// The entry's own table is authoritative where the key split is not (both
+	// parts may contain dots).
+	if e != nil && e.Table != "" && !s.tableGranted(ctx, ns, e.Table) {
+		return nil, nil, s.refuse(ctx, fmt.Sprintf("dead letter %q", taskID), "dead letter's RoundTable is not granted")
+	}
+	setRequestTable(ctx, tableOfEntry(e))
 	return &matches[0], e, nil
+}
+
+func tableOfEntry(e *deadletter.Entry) string {
+	if e == nil {
+		return ""
+	}
+	return e.Table
 }
 
 func deadLetterView(r DeadLetterRecord, e *deadletter.Entry) *DeadLetterView {
@@ -204,10 +240,11 @@ func deadLetterView(r DeadLetterRecord, e *deadletter.Entry) *DeadLetterView {
 // carrying the next attempt number, so the knight can look for partial work.
 // It is a deliberate act: nothing retries on its own.
 func (s *Service) RetryDeadLetter(ctx context.Context, req RetryRequest) (*RetryResult, error) {
-	if restricted(ctx) {
-		return nil, s.scopedNotFound(ctx, fmt.Sprintf("dead letter %q", req.TaskID))
+	ns, err := s.namespace(req.Namespace)
+	if err != nil {
+		return nil, err
 	}
-	rec, e, err := s.findDeadLetter(ctx, req.TaskID, req.Table)
+	rec, e, err := s.findDeadLetter(ctx, ns, req.TaskID, req.Table)
 	if err != nil {
 		return nil, err
 	}
@@ -220,10 +257,6 @@ func (s *Service) RetryDeadLetter(ctx context.Context, req RetryRequest) (*Retry
 	if e.ChainName != "" && !req.Force {
 		return nil, &ConflictError{State: string(rec.State),
 			Reason: fmt.Sprintf("dead letter %s belongs to chain %s: rerun the chain or let its retryPolicy handle it (force retries the step on its own)", req.TaskID, e.ChainName)}
-	}
-	ns, err := s.namespace(req.Namespace)
-	if err != nil {
-		return nil, err
 	}
 	knightName := e.Knight
 	if knightName == "" {
