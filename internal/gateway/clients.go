@@ -165,6 +165,7 @@ func (c *ClientSecrets) snapshot() map[types.NamespacedName]staticToken {
 
 func (c *ClientSecrets) event(sec *corev1.Secret, reason, msg string) {
 	if c.Recorder != nil {
+		// event-reasons: InvalidGatewayClient DuplicateGatewayToken
 		c.Recorder.Event(sec, corev1.EventTypeWarning, reason, msg)
 	}
 }
