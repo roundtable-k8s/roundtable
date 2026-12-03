@@ -432,7 +432,7 @@ gateway:
   #     --from-literal=token="$(openssl rand -hex 32)"
   # A line "<name> <token> tables=personal,<ns>/<table>" limits that token to
   # the named RoundTables (knights, tasks, chains, runs and missions on other
-  # tables answer 404; schedules and dead letters are refused for now). See
+  # tables answer 404, as do schedules and dead letters). See
   # docs/gateway.md#limiting-a-token-to-roundtables.
   auth:
     existingSecret: ""

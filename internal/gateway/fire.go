@@ -109,9 +109,6 @@ func authorizeFire(ctx context.Context, namespace, name string) error {
 // for an unknown or deleting Trigger or a namespace callers may not target,
 // ErrUnprocessable for a Trigger without source.schedule.
 func (s *Service) lookupSchedule(ctx context.Context, namespace, name string) (*aiv1alpha1.Trigger, error) {
-	if restricted(ctx) {
-		return nil, s.scopedNotFound(ctx, fmt.Sprintf("trigger %s/%s", namespace, name))
-	}
 	notFound := fmt.Errorf("%w: trigger %s/%s", ErrNotFound, namespace, name)
 	if namespace == "" || len(validation.IsDNS1123Label(namespace)) > 0 || len(validation.IsDNS1123Subdomain(name)) > 0 {
 		return nil, notFound
@@ -131,6 +128,9 @@ func (s *Service) lookupSchedule(ctx context.Context, namespace, name string) (*
 	}
 	if trg.Spec.Source.Schedule == nil {
 		return nil, fmt.Errorf("%w: trigger %s/%s has no source.schedule", ErrUnprocessable, namespace, name)
+	}
+	if err := s.authorizeSchedule(ctx, s.Hooks, trg); err != nil {
+		return nil, err
 	}
 	return trg, nil
 }

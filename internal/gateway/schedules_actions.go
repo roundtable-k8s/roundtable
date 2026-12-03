@@ -222,8 +222,17 @@ func (s *Service) changeTableSchedules(ctx context.Context, req TableSchedulesRe
 	if req.Table == "" {
 		return nil, fmt.Errorf("%w: table is required", ErrInvalid)
 	}
+	// The request names the table itself, so an ungranted one is a 403; the
+	// listing below holds only granted schedules either way.
 	if restricted(ctx) {
-		return nil, s.scopedForbidden(ctx, "changing the schedules of a RoundTable")
+		ns, err := s.namespace(req.Namespace)
+		if err != nil {
+			return nil, err
+		}
+		setRequestTable(ctx, req.Table)
+		if !s.tableGranted(ctx, ns, req.Table) {
+			return nil, s.forbidTable(ctx, ns, req.Table)
+		}
 	}
 	list, err := s.ListSchedules(ctx, ScheduleFilter{Namespace: req.Namespace, Table: req.Table})
 	if err != nil {

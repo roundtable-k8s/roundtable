@@ -296,23 +296,6 @@ func TestTableGrantsMatrix(t *testing.T) {
 	if _, err := svc.SnapshotKnight(desk, testNS, "operator", nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("snapshot operator: %v", err)
 	}
-
-	// Schedules, dead letters and trigger fires fail closed for now.
-	if _, err := svc.GetSchedule(desk, testNS, "any"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("get schedule: %v", err)
-	}
-	if _, err := svc.RunSchedule(desk, testNS, "any"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("run schedule: %v", err)
-	}
-	if _, err := svc.CreateSchedule(desk, ScheduleRequest{}); !errors.Is(err, ErrForbidden) {
-		t.Errorf("create schedule: %v", err)
-	}
-	if _, err := svc.GetDeadLetter(desk, "task-dev", ""); !errors.Is(err, ErrNotFound) {
-		t.Errorf("get dead letter: %v", err)
-	}
-	if _, err := svc.RetryDeadLetter(desk, RetryRequest{TaskID: "task-dev"}); !errors.Is(err, ErrNotFound) {
-		t.Errorf("retry dead letter: %v", err)
-	}
 }
 
 func TestTableGrantsLists(t *testing.T) {
@@ -395,13 +378,6 @@ func TestTableGrantsLists(t *testing.T) {
 		if got := c.list(open); !slices.Equal(got, c.open) {
 			t.Errorf("%s (unrestricted) = %v, want %v", c.name, got, c.open)
 		}
-	}
-
-	if s, err := svc.ListSchedules(desk, ScheduleFilter{}); err != nil || len(s) != 0 {
-		t.Errorf("schedules (scoped) = %v, %v; want empty", s, err)
-	}
-	if d, n, err := svc.ListDeadLetters(desk, DeadLetterFilter{}); err != nil || len(d) != 0 || n != 0 {
-		t.Errorf("dead letters (scoped) = %v, %d, %v; want empty", d, n, err)
 	}
 }
 
