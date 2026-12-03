@@ -159,17 +159,22 @@ chart points the operator, gateway and dashboard at its collector Service as
 `http://<release>-roundtable-operator-otel-collector.<namespace>.svc.cluster.local:<port>`
 (4317 for `grpc`, 4318 for `http/protobuf`).
 
-Knight egress only treats an OTLP host of the form
-`<svc>.<ns>.svc` or `<svc>.<ns>.svc.cluster.local` as a cluster Service. For
-those, the CiliumNetworkPolicy allows the collector's namespace
-(`toEndpoints`) and the fallback NetworkPolicy (`RenderEgressNetworkPolicy`)
-allows that namespace on the collector port. Any other host, including the
-short `<svc>.<ns>` and a bare `<svc>`, is treated as external: Cilium gets a
-`toFQDNs` rule, which never matches a Service's cluster IP, so isolated
-knights cannot export; the fallback NetworkPolicy can't match hostnames and
-opens the port to any destination instead. So when you set
-`telemetry.otlp.endpoint` (or a RoundTable's `spec.telemetry.otlpEndpoint`)
-to an in-cluster collector, write the host as `<svc>.<ns>.svc[.cluster.local]`.
+Knight egress treats an OTLP host of the form `<svc>.<ns>.svc` or
+`<svc>.<ns>.svc.cluster.local` as a cluster Service. For those, the
+CiliumNetworkPolicy allows the collector's namespace (`toEndpoints`) and the
+fallback NetworkPolicy (`RenderEgressNetworkPolicy`) allows that namespace on
+the collector port. The short `<svc>.<ns>` and a bare `<svc>` are also
+recognised when the Service exists: `<svc>.<ns>` names Service `svc` in
+namespace `ns`, a bare `<svc>` names it in the knight's namespace, and the
+operator looks the Service up. When there is no such Service (or the host is
+an ordinary external name such as `example.com`), the host is treated as
+external: Cilium gets a `toFQDNs` rule, which never matches a Service's
+cluster IP, so isolated knights cannot export; the fallback NetworkPolicy
+can't match hostnames and opens the port to any destination instead. The
+`EgressRestricted` condition then says so (reason `DerivedPeerNotInCluster`
+under Cilium) and a Warning event is emitted. Prefer the full
+`<svc>.<ns>.svc[.cluster.local]` form for `telemetry.otlp.endpoint` (or a
+RoundTable's `spec.telemetry.otlpEndpoint`); see [egress.md](egress.md).
 
 ### Per-table override: RoundTable `spec.telemetry`
 
