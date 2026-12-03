@@ -430,6 +430,10 @@ gateway:
   # lines rotate without downtime. Create it with e.g.
   #   kubectl create secret generic roundtable-gateway-token \
   #     --from-literal=token="$(openssl rand -hex 32)"
+  # A line "<name> <token> tables=personal,<ns>/<table>" limits that token to
+  # the named RoundTables (knights, tasks, chains, runs and missions on other
+  # tables answer 404; schedules and dead letters are refused for now). See
+  # docs/gateway.md#limiting-a-token-to-roundtables.
   auth:
     existingSecret: ""
     secretKey: token

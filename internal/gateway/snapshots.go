@@ -159,6 +159,9 @@ func (s *Service) ListSnapshots(ctx context.Context, namespace, name string) (*K
 	if err != nil {
 		return nil, err
 	}
+	if err := s.checkKnight(ctx, ns, name); err != nil {
+		return nil, err
+	}
 	k, err := s.Resolver.Knight(ctx, ns, name)
 	if err != nil {
 		return nil, err
@@ -175,6 +178,9 @@ func (s *Service) SnapshotKnight(ctx context.Context, namespace, name string, wa
 	}
 	ns, err := s.namespace(namespace)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.checkKnight(ctx, ns, name); err != nil {
 		return nil, err
 	}
 	wait, err := s.missionWait(waitSeconds)

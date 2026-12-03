@@ -143,6 +143,9 @@ func (s *Service) CreateSchedule(ctx context.Context, req ScheduleRequest) (*Sch
 	if !s.SchedulesEnabled() {
 		return nil, errSchedulesDisabled
 	}
+	if restricted(ctx) {
+		return nil, s.scopedForbidden(ctx, "creating a schedule")
+	}
 	ns, err := s.namespace(req.Namespace)
 	if err != nil {
 		return nil, fieldErr("namespace", "%q is not allowed on this gateway", req.Namespace)
@@ -177,6 +180,9 @@ func (s *Service) CreateSchedule(ctx context.Context, req ScheduleRequest) (*Sch
 func (s *Service) ReplaceSchedule(ctx context.Context, namespace, name string, req ScheduleRequest) (*ScheduleRecord, error) {
 	if !s.SchedulesEnabled() {
 		return nil, errSchedulesDisabled
+	}
+	if restricted(ctx) {
+		return nil, s.scopedNotFound(ctx, fmt.Sprintf("schedule %s/%s", namespace, name))
 	}
 	ns, err := s.namespace(namespace)
 	if err != nil {
@@ -220,6 +226,9 @@ func (s *Service) ReplaceSchedule(ctx context.Context, namespace, name string, r
 func (s *Service) DeleteSchedule(ctx context.Context, namespace, name string) error {
 	if !s.SchedulesEnabled() {
 		return errSchedulesDisabled
+	}
+	if restricted(ctx) {
+		return s.scopedNotFound(ctx, fmt.Sprintf("schedule %s/%s", namespace, name))
 	}
 	ns, err := s.namespace(namespace)
 	if err != nil {

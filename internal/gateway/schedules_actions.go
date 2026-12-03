@@ -222,6 +222,9 @@ func (s *Service) changeTableSchedules(ctx context.Context, req TableSchedulesRe
 	if req.Table == "" {
 		return nil, fmt.Errorf("%w: table is required", ErrInvalid)
 	}
+	if restricted(ctx) {
+		return nil, s.scopedForbidden(ctx, "changing the schedules of a RoundTable")
+	}
 	list, err := s.ListSchedules(ctx, ScheduleFilter{Namespace: req.Namespace, Table: req.Table})
 	if err != nil {
 		return nil, err

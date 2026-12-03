@@ -300,7 +300,11 @@ func (s *Service) FollowRun(ctx context.Context, namespace, name string, emit fu
 	if err != nil {
 		return err
 	}
-	if _, err := s.fetchRun(ctx, ns, name); err != nil {
+	c, err := s.fetchRun(ctx, ns, name)
+	if err != nil {
+		return err
+	}
+	if err := s.checkRun(ctx, c); err != nil {
 		return err
 	}
 	return s.followRun(ctx, ns, name, emit)
