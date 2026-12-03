@@ -106,17 +106,27 @@ func (s *Service) forbidTable(ctx context.Context, ns, table string) error {
 // resolving its RoundTable as Invoke does. A knight that cannot be resolved
 // is not granted to a restricted caller.
 func (s *Service) knightGranted(ctx context.Context, ns, name string) bool {
+	_, ok := s.knightGrant(ctx, ns, name)
+	return ok
+}
+
+// knightGrant is knightGranted that also returns the knight's resolved
+// RoundTable (only for a restricted caller).
+func (s *Service) knightGrant(ctx context.Context, ns, name string) (string, bool) {
 	if !restricted(ctx) {
-		return true
+		return "", true
 	}
 	table, err := s.Resolver.KnightTable(ctx, ns, name)
-	return err == nil && s.tableGranted(ctx, ns, table)
+	return table, err == nil && s.tableGranted(ctx, ns, table)
 }
 
 // checkKnight returns a not-found refusal when the caller may not reach the
-// knight ns/name.
+// knight ns/name, and fills the request's table for a restricted caller.
 func (s *Service) checkKnight(ctx context.Context, ns, name string) error {
-	if s.knightGranted(ctx, ns, name) {
+	if table, ok := s.knightGrant(ctx, ns, name); ok {
+		if table != "" {
+			setRequestTable(ctx, table)
+		}
 		return nil
 	}
 	return s.refuse(ctx, fmt.Sprintf("knight %s/%s", ns, name), "knight's RoundTable is not granted")

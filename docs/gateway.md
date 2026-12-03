@@ -103,6 +103,48 @@ credential instead, see [Webhooks](#webhooks)) requires
   `-`). The name is the caller recorded for requests with that token; a line
   without a name records `token`. Keep the chart-generated token unnamed: the
   dashboard sends the whole line.
+- A named line may limit its token to RoundTables:
+  `<name> <token> tables=<t1>,<t2>`, see [Limiting a token to
+  RoundTables](#limiting-a-token-to-roundtables). Lines without `tables=`
+  reach the whole API, as before.
+
+### Limiting a token to RoundTables
+
+A token-file line `<name> <token> tables=personal,ops/home` limits that token
+to the named RoundTables: `namespace/name`, or a bare name for a RoundTable
+in the gateway's namespace. The line must be named; a `tables=` without a
+name, with an empty or malformed entry, or any other third field fails the
+load like other malformed lines. ServiceAccount callers are not limited.
+
+A knight is on the RoundTable it resolves to (its
+`ai.roundtable.io/round-table` label, the legacy `ai.roundtable.io/table`
+label, then a RoundTable named `default`); a knight on none is not reachable
+with a limited token. A chain (and each run of it) is on its
+`spec.roundTableRef`; without one it counts as granted only when every step's
+knight is on a granted table. A mission is on its `roundTable`. A task is on
+the RoundTable recorded on it, else its knight's.
+
+| Call | Limited token, object on another table |
+|------|-----------------------------------------|
+| invoke a knight, get or follow a task | `404` |
+| run a chain; get, follow, cancel or rerun a run | `404` |
+| get or delete a mission | `404` |
+| start a mission on an ungranted `roundTable` | `403` |
+| start a mission naming a knight, planner or chain it cannot reach | `404` |
+| list or snapshot a knight's workspace snapshots | `404` |
+| list knights, tasks, chains, runs, missions | only items on granted tables (never `403`) |
+
+An object on another table answers `404`, as if it did not exist, so a
+limited token cannot tell what is on other tables. Only a request that names
+a table directly is `403`. Each refusal is logged (`Refused request:
+RoundTable not granted`) with the caller and the reason, and the request
+log's `table` field is filled for these calls.
+
+Schedules, schedule runs, dead letters and `POST
+/v1/triggers/{namespace}/{name}/fire` are not open to limited tokens yet:
+their lists are empty, gets and actions answer `404`, and creating a schedule
+or suspending or resuming a table's schedules answers `403`. The same rules
+apply through `/mcp`, whose tools call the same operations.
 
 In-cluster workloads can instead send their own Kubernetes ServiceAccount
 token (`gateway.serviceAccountAuth`, on by default), see
@@ -207,8 +249,10 @@ are never limited.
 > ServiceAccount**: it can invoke any knight, run any invokable chain and
 > start missions in the namespaces the gateway serves. Limit who can reach
 > the gateway with `gateway.networkPolicy` and which namespaces' ServiceAccounts
-> are accepted with `gateway.serviceAccountAuth.allowedNamespaces`. Per-table
-> and per-chain grants come later.
+> are accepted with `gateway.serviceAccountAuth.allowedNamespaces`. Static
+> tokens can be limited to RoundTables with `tables=` (see [Limiting a token
+> to RoundTables](#limiting-a-token-to-roundtables)); ServiceAccounts cannot
+> yet, and per-chain grants come later.
 
 The gateway needs `create` on `tokenreviews.authentication.k8s.io`; the chart
 grants it (ClusterRole `<fullname>-gateway-sa-auth`) only when

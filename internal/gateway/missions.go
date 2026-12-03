@@ -253,6 +253,7 @@ func (s *Service) StartMission(ctx context.Context, req StartMissionRequest) (*M
 	if err != nil {
 		return nil, err
 	}
+	setRequestTable(ctx, req.RoundTable)
 	// A waiting call takes its slot before it creates anything, so a busy
 	// gateway answers 429 without leaving a Mission behind.
 	release := func() {}
