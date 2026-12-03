@@ -59,7 +59,7 @@ func parseTableGrants(v string) ([]string, error) {
 // in-process calls) are not.
 func restricted(ctx context.Context) bool {
 	c, ok := CallerFrom(ctx)
-	return ok && c.Tables != nil
+	return ok && c.Grants != nil
 }
 
 // tableGranted reports whether the caller of ctx may reach the RoundTable
@@ -67,13 +67,13 @@ func restricted(ctx context.Context) bool {
 // none without a name ("" table).
 func (s *Service) tableGranted(ctx context.Context, ns, table string) bool {
 	c, ok := CallerFrom(ctx)
-	if !ok || c.Tables == nil {
+	if !ok || c.Grants == nil {
 		return true
 	}
 	if table == "" {
 		return false
 	}
-	for _, g := range c.Tables {
+	for _, g := range c.Grants.Tables {
 		gns, name, scoped := strings.Cut(g, "/")
 		if !scoped {
 			gns, name = s.Opts.Namespace, g
@@ -184,4 +184,23 @@ func (s *Service) scopedForbidden(ctx context.Context, what string) error {
 	s.Log.Info("Refused request: RoundTable not granted", "caller", callerName(ctx), "object", what,
 		"reason", "schedules are not available to a token limited to RoundTables")
 	return fmt.Errorf("%w: %s is not available to a token limited to RoundTables", ErrForbidden, what)
+}
+
+// checkRun is checkChain for a run copy, and fills the request's table.
+func (s *Service) checkRun(ctx context.Context, c *aiv1alpha1.Chain) error {
+	if err := s.checkChain(ctx, "run", c); err != nil {
+		return err
+	}
+	setRequestTable(ctx, chainTable(c))
+	return nil
+}
+
+// checkMission returns a not-found refusal when the caller may not reach m,
+// and fills the request's table.
+func (s *Service) checkMission(ctx context.Context, m *aiv1alpha1.Mission) error {
+	if !s.missionGranted(ctx, m) {
+		return s.refuse(ctx, fmt.Sprintf("mission %s/%s", m.Namespace, m.Name), "mission's RoundTable is not granted")
+	}
+	setRequestTable(ctx, aiv1alpha1.RefName(m.Spec.RoundTableRef))
+	return nil
 }

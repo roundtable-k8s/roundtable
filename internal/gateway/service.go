@@ -173,6 +173,9 @@ func (s *Service) ListKnights(ctx context.Context, namespace string, load bool) 
 	}
 	out := make([]KnightInfo, 0, len(knights))
 	for i := range knights {
+		if !s.knightGranted(ctx, ns, knights[i].Name) {
+			continue
+		}
 		info := knightInfo(&knights[i], s.Opts.DefaultKnightImage)
 		if load {
 			info.Queue = s.knightQueue(ctx, &knights[i])
@@ -241,6 +244,9 @@ func (s *Service) Invoke(ctx context.Context, knightName string, req InvokeReque
 	}
 	ns, err := s.namespace(req.Namespace)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.checkKnight(ctx, ns, knightName); err != nil {
 		return nil, err
 	}
 	var idemKey, fingerprint string
@@ -537,6 +543,10 @@ func (s *Service) GetTask(ctx context.Context, taskID string) (*TaskRecord, erro
 		}
 		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
+	if !s.taskGranted(ctx, rec) {
+		return nil, s.refuse(ctx, fmt.Sprintf("task %q", taskID), "task's RoundTable is not granted")
+	}
+	setRequestTable(ctx, rec.RoundTable)
 	if !rec.Done() {
 		data, err := s.Bus.LastResult(ctx, rec.ResultsStream, rec.ResultSubject)
 		if err != nil {
@@ -573,7 +583,7 @@ func (s *Service) ListTasks(ctx context.Context, f TaskFilter) ([]*TaskRecord, e
 	for _, r := range recs {
 		if (f.Knight != "" && r.Knight != f.Knight) ||
 			(f.RunID != "" && r.RunID != f.RunID) ||
-			(f.Status != "" && r.Status != f.Status) {
+			(f.Status != "" && r.Status != f.Status) || !s.taskGranted(ctx, r) {
 			continue
 		}
 		out = append(out, r)

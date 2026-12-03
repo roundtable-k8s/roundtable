@@ -63,9 +63,15 @@ type Caller struct {
 	// Name is "<namespace>/<name>" for a ServiceAccount, the token's name for
 	// a static token.
 	Name string
-	// Tables are the RoundTables a static token is limited to
-	// ("namespace/name", or a bare name in the gateway's namespace). nil is
+	// Grants limits a static token to named RoundTables. nil is
 	// unrestricted (every ServiceAccount and every token without tables=).
+	// A pointer keeps Caller comparable.
+	Grants *TableGrants
+}
+
+// TableGrants are the RoundTables a caller may reach.
+type TableGrants struct {
+	// Tables are "namespace/name", or a bare name in the gateway's namespace.
 	Tables []string
 }
 

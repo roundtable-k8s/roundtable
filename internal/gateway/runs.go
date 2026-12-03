@@ -287,7 +287,7 @@ func (s *Service) ListChains(ctx context.Context, namespace string) ([]ChainInfo
 	out := make([]ChainInfo, 0, len(list.Items))
 	for i := range list.Items {
 		c := &list.Items[i]
-		if !invokable(c) {
+		if !invokable(c) || !s.chainGranted(ctx, c) {
 			continue
 		}
 		out = append(out, ChainInfo{
@@ -322,6 +322,9 @@ func (s *Service) RunChain(ctx context.Context, chainName string, req RunChainRe
 	}
 	tmpl, err := s.fetchChain(ctx, ns, chainName)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.checkChain(ctx, "chain", tmpl); err != nil {
 		return nil, err
 	}
 	setRequestTable(ctx, aiv1alpha1.RefName(tmpl.Spec.RoundTableRef))
@@ -393,6 +396,9 @@ func (s *Service) RerunRun(ctx context.Context, namespace, name string, req Reru
 	}
 	old, err := s.fetchRun(ctx, ns, name)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.checkRun(ctx, old); err != nil {
 		return nil, err
 	}
 	if !isGatewayRun(old) {
@@ -487,12 +493,15 @@ func (s *Service) GetRun(ctx context.Context, namespace, name string, waitSecond
 	if err != nil {
 		return nil, err
 	}
-	if wait > 0 {
-		return s.waitRun(ctx, ns, name, wait)
-	}
 	c, err := s.fetchRun(ctx, ns, name)
 	if err != nil {
 		return nil, err
+	}
+	if err := s.checkRun(ctx, c); err != nil {
+		return nil, err
+	}
+	if wait > 0 {
+		return s.waitRun(ctx, ns, name, wait)
 	}
 	return s.record(c, true), nil
 }
@@ -528,6 +537,9 @@ func (s *Service) cancelRun(ctx context.Context, namespace, name, reason string,
 	}
 	c, err := s.fetchRun(ctx, ns, name)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.checkRun(ctx, c); err != nil {
 		return nil, err
 	}
 	if !isGatewayRun(c) {
@@ -605,7 +617,7 @@ func (s *Service) ListRuns(ctx context.Context, f RunFilter) ([]*RunRecord, erro
 	for i := range items {
 		// The label selector keeps unlabelled Chains out; isRun still drops a
 		// Chain whose label value is not a known run source.
-		if source == sourceAll && !isRun(&items[i]) {
+		if (source == sourceAll && !isRun(&items[i])) || !s.chainGranted(ctx, &items[i]) {
 			continue
 		}
 		r := s.record(&items[i], false)

@@ -578,8 +578,8 @@ type TokenAuth struct {
 type staticToken struct {
 	hash [32]byte
 	name string
-	// tables are the token's RoundTable grants; nil is unrestricted.
-	tables []string
+	// grants are the token's RoundTable grants; nil is unrestricted.
+	grants *TableGrants
 }
 
 // defaultTokenName is the caller of a static token whose line has no name.
@@ -610,7 +610,7 @@ func (a *TokenAuth) load() error {
 			continue
 		}
 		name, tok := defaultTokenName, line
-		var tables []string
+		var grants *TableGrants
 		fields := strings.Fields(line)
 		switch {
 		case len(fields) == 2 && strings.HasPrefix(fields[1], tablesField):
@@ -620,9 +620,11 @@ func (a *TokenAuth) load() error {
 			if !ok {
 				return fmt.Errorf("token file %s: the third field of a line is tables=<t1>,<t2>", a.path)
 			}
-			if tables, err = parseTableGrants(v); err != nil {
+			tables, err := parseTableGrants(v)
+			if err != nil {
 				return fmt.Errorf("token file %s: %v", a.path, err)
 			}
+			grants = &TableGrants{Tables: tables}
 			fallthrough
 		case len(fields) == 2:
 			name, tok = fields[0], fields[1]
@@ -635,7 +637,7 @@ func (a *TokenAuth) load() error {
 		if len(tok) < minTokenLength {
 			return fmt.Errorf("token file %s: tokens must be at least %d characters", a.path, minTokenLength)
 		}
-		tokens = append(tokens, staticToken{hash: sha256.Sum256([]byte(tok)), name: name, tables: tables})
+		tokens = append(tokens, staticToken{hash: sha256.Sum256([]byte(tok)), name: name, grants: grants})
 	}
 	if len(tokens) == 0 {
 		return fmt.Errorf("token file %s holds no token", a.path)
@@ -684,7 +686,7 @@ func (a *TokenAuth) valid(tok string) bool {
 // authenticate returns the caller presenting tok.
 func (a *TokenAuth) authenticate(r *http.Request, tok string) (Caller, error) {
 	if t, ok := a.matchToken(tok); ok {
-		return Caller{Kind: CallerToken, Name: t.name, Tables: t.tables}, nil
+		return Caller{Kind: CallerToken, Name: t.name, Grants: t.grants}, nil
 	}
 	if a.ServiceAccounts == nil || tok == "" {
 		return Caller{}, unauthenticated("unknown token")

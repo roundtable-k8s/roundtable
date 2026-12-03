@@ -297,6 +297,8 @@ func (s *Service) buildMission(ctx context.Context, ns string, req StartMissionR
 		return nil, fmt.Errorf("%w: objective exceeds %d bytes", ErrInvalid, maxObjectiveBytes)
 	case len(req.SuccessCriteria) > maxObjectiveBytes:
 		return nil, fmt.Errorf("%w: successCriteria exceeds %d bytes", ErrInvalid, maxObjectiveBytes)
+	case restricted(ctx) && !s.tableGranted(ctx, ns, req.RoundTable):
+		return nil, s.forbidTable(ctx, ns, req.RoundTable)
 	case req.RoundTable == "":
 		return nil, fmt.Errorf("%w: roundTable is required", ErrInvalid)
 	case math.IsNaN(req.CostBudgetUSD) || req.CostBudgetUSD <= 0:
@@ -470,12 +472,15 @@ func (s *Service) GetMission(ctx context.Context, namespace, name string, waitSe
 	if err != nil {
 		return nil, err
 	}
-	if wait > 0 {
-		return s.waitMission(ctx, ns, name, wait)
-	}
 	m, err := s.fetchMission(ctx, ns, name)
 	if err != nil {
 		return nil, err
+	}
+	if err := s.checkMission(ctx, m); err != nil {
+		return nil, err
+	}
+	if wait > 0 {
+		return s.waitMission(ctx, ns, name, wait)
 	}
 	return s.missionView(ctx, m, true), nil
 }
@@ -558,6 +563,9 @@ func (s *Service) ListMissions(ctx context.Context, f MissionFilter) ([]*Mission
 	})
 	out := make([]*MissionView, 0, min(len(items), limit))
 	for i := range items {
+		if !s.missionGranted(ctx, &items[i]) {
+			continue
+		}
 		v := s.missionView(ctx, &items[i], false)
 		if f.Phase != "" && !strings.EqualFold(v.Phase, f.Phase) {
 			continue
@@ -581,6 +589,9 @@ func (s *Service) DeleteMission(ctx context.Context, namespace, name string) err
 	}
 	m, err := s.fetchMission(ctx, ns, name)
 	if err != nil {
+		return err
+	}
+	if err := s.checkMission(ctx, m); err != nil {
 		return err
 	}
 	if m.Labels[aiv1alpha1.LabelCreatedBy] != aiv1alpha1.CreatedByGateway {

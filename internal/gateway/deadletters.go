@@ -92,6 +92,9 @@ type RetryResult struct {
 // ListDeadLetters returns dead-letter entries, newest first, capped at the
 // limit, and the number of entries matching the filters before the cap.
 func (s *Service) ListDeadLetters(ctx context.Context, f DeadLetterFilter) ([]*DeadLetterView, int, error) {
+	if restricted(ctx) {
+		return []*DeadLetterView{}, 0, nil
+	}
 	recs, err := s.Bus.DeadLetterRecords(ctx)
 	if err != nil {
 		return nil, 0, fmt.Errorf("%w: %v", ErrUnavailable, err)
@@ -137,6 +140,9 @@ var retrySuffix = regexp.MustCompile(`-r\d+$`)
 
 // GetDeadLetter returns one entry including its original task payload.
 func (s *Service) GetDeadLetter(ctx context.Context, taskID, table string) (*DeadLetterView, error) {
+	if restricted(ctx) {
+		return nil, s.scopedNotFound(ctx, fmt.Sprintf("dead letter %q", taskID))
+	}
 	rec, e, err := s.findDeadLetter(ctx, taskID, table)
 	if err != nil {
 		return nil, err
@@ -198,6 +204,9 @@ func deadLetterView(r DeadLetterRecord, e *deadletter.Entry) *DeadLetterView {
 // carrying the next attempt number, so the knight can look for partial work.
 // It is a deliberate act: nothing retries on its own.
 func (s *Service) RetryDeadLetter(ctx context.Context, req RetryRequest) (*RetryResult, error) {
+	if restricted(ctx) {
+		return nil, s.scopedNotFound(ctx, fmt.Sprintf("dead letter %q", req.TaskID))
+	}
 	rec, e, err := s.findDeadLetter(ctx, req.TaskID, req.Table)
 	if err != nil {
 		return nil, err

@@ -168,6 +168,9 @@ func (s *Service) ListSchedules(ctx context.Context, f ScheduleFilter) ([]*Sched
 	if !s.SchedulesEnabled() {
 		return nil, errSchedulesDisabled
 	}
+	if restricted(ctx) {
+		return []*ScheduleView{}, nil
+	}
 	ns, err := s.namespace(f.Namespace)
 	if err != nil {
 		return nil, err
@@ -220,6 +223,9 @@ func (s *Service) ScheduleManifest(ctx context.Context, namespace, name string) 
 func (s *Service) fetchSchedule(ctx context.Context, namespace, name string) (*aiv1alpha1.Trigger, error) {
 	if !s.SchedulesEnabled() {
 		return nil, errSchedulesDisabled
+	}
+	if restricted(ctx) {
+		return nil, s.scopedNotFound(ctx, fmt.Sprintf("schedule %s/%s", namespace, name))
 	}
 	ns, err := s.namespace(namespace)
 	if err != nil {

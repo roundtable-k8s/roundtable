@@ -144,6 +144,9 @@ func (s *Service) lookupScheduleRuns(ctx context.Context, namespace, name string
 	if !s.ScheduleRunsEnabled() {
 		return nil, errScheduleRunsDisabled
 	}
+	if restricted(ctx) {
+		return nil, s.scopedNotFound(ctx, fmt.Sprintf("schedule %s/%s", namespace, name))
+	}
 	ns, err := s.namespace(namespace)
 	if err != nil {
 		return nil, err
@@ -184,6 +187,9 @@ func (s *Service) scheduleChains(ctx context.Context, trg *aiv1alpha1.Trigger) (
 // retained) merged with status.recentFirings, which adds skipped firings and
 // the outcome of runs whose Chain is gone.
 func (s *Service) ListScheduleRuns(ctx context.Context, f ScheduleRunsFilter) ([]*ScheduleRun, error) {
+	if s.ScheduleRunsEnabled() && restricted(ctx) {
+		return []*ScheduleRun{}, nil
+	}
 	trg, err := s.lookupScheduleRuns(ctx, f.Namespace, f.Name)
 	if err != nil {
 		return nil, err
