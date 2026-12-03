@@ -107,6 +107,8 @@ credential instead, see [Webhooks](#webhooks)) requires
   `<name> <token> tables=<t1>,<t2>`, see [Limiting a token to
   RoundTables](#limiting-a-token-to-roundtables). Lines without `tables=`
   reach the whole API, as before.
+- Each client can instead have a Secret of its own, see [Clients as
+  Secrets](#clients-as-secrets). Both sources are accepted together.
 
 ### Limiting a token to RoundTables
 
@@ -175,6 +177,89 @@ The same rules apply through `/mcp`, whose tools call the same operations.
 In-cluster workloads can instead send their own Kubernetes ServiceAccount
 token (`gateway.serviceAccountAuth`, on by default), see
 [Calling from a workload](#calling-from-a-workload).
+
+### Clients as Secrets
+
+With `gateway.auth.clientSecrets.enabled` (the default; flag
+`--client-secrets`), every Secret labelled `ai.roundtable.io/gateway-token:
+"true"` in the namespaces the gateway serves (`gateway.namespace` and
+`gateway.allowedNamespaces`, every namespace with `"*"`) is a client of its
+own, so its token is created, rotated or revoked without touching the token
+file:
+
+| Field | Meaning |
+|-------|---------|
+| `data.token` | The bearer token, at least 16 characters (surrounding whitespace and a trailing newline are ignored). |
+| annotation `ai.roundtable.io/caller-name` | The caller recorded for its requests. Default: the Secret's name. Letters, digits, `.`, `_`, `-`, at most 63. |
+| annotation `ai.roundtable.io/tables` | Optional `t1,ns/t2` grants, the same syntax and meaning as `tables=` on a token-file line (a bare name is a RoundTable in the gateway's namespace). Absent: unrestricted. |
+
+The gateway watches the labelled Secrets with an informer, so an added,
+changed or deleted Secret takes effect as soon as the watch delivers it
+(seconds; at most the token file's one-minute refresh). Tokens are compared
+as SHA-256 digests in constant time, as for the file. A malformed Secret
+(missing or short token, a bad caller name, a bad `tables` annotation) is
+skipped with a Warning event `InvalidGatewayClient` on it; the other clients
+and the token file keep working. A token value that is both in the file and
+in a Secret, or in two Secrets, is refused for every caller presenting it
+(event `DuplicateGatewayToken` on the Secret, and `Refused token` in the
+gateway log) until each client has its own.
+
+RBAC cannot select Secrets by label, so the chart grants the gateway `get`,
+`list` and `watch` on Secrets, and `create`/`patch` on Events, where it
+already reads webhook Secrets (a Role per namespace it serves, or a
+ClusterRole with `"*"`). The informer itself lists and watches only the
+labelled Secrets.
+
+A client whose value External Secrets generates in-cluster, with the
+`Password` generator (no external secret store needed):
+
+```yaml
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: gateway-token
+  namespace: roundtable
+spec:
+  length: 48
+  symbols: 0
+  noUpper: false
+  allowRepeat: true
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: gateway-client-ci-bot
+  namespace: roundtable
+spec:
+  refreshInterval: "0"          # generate once; rotate by replacing the Secret
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: gateway-token
+      rewrite:
+        - regexp: {source: "password", target: "token"}
+  target:
+    name: gateway-client-ci-bot
+    template:
+      metadata:
+        labels:
+          ai.roundtable.io/gateway-token: "true"
+        annotations:
+          ai.roundtable.io/caller-name: ci-bot
+          ai.roundtable.io/tables: personal,ops/home
+```
+
+To rotate a client without downtime: create a new Secret (say
+`gateway-client-ci-bot-2`, same caller name and tables), switch the client to
+its token, then delete the old Secret. Deleting a Secret revokes its token.
+
+The dashboard can use a client Secret too, so the token file's first line no
+longer has to be the dashboard's: create a labelled Secret in the release
+namespace (no `tables` annotation; the dashboard needs the whole API) and set
+`dashboard.gateway.tokenSecret` to its name (and `dashboard.gateway.tokenKey:
+token` if `gateway.auth.secretKey` is not `token`).
 
 ### Who called
 

@@ -5,6 +5,7 @@
 {{- $runs := $gw.runs | default dict }}
 {{- $hooks := $gw.hooks | default dict }}
 {{- $saAuth := $gw.serviceAccountAuth | default dict }}
+{{- $clientSecrets := $gw.auth.clientSecrets | default dict }}
 {{- $schedules := $gw.schedules | default dict }}
 {{- $scheduleRuns := $gw.scheduleRuns | default dict }}
 {{- $knightSnapshots := $gw.knightSnapshots | default dict }}
@@ -335,6 +336,78 @@ subjects:
 {{- end }}
 {{- end }}
 {{- end }}
+{{- if $clientSecrets.enabled }}
+{{- /*
+Gateway clients as Secrets. RBAC cannot select Secrets by label, so the gateway
+gets get/list/watch on Secrets where it already reads webhook credentials (the
+namespaces callers may target); its informer lists and watches only Secrets
+labelled ai.roundtable.io/gateway-token: "true". Events report malformed ones.
+*/}}
+{{- $rules := list (dict "apiGroups" (list "") "resources" (list "secrets") "verbs" (list "get" "list" "watch")) (dict "apiGroups" (list "" "events.k8s.io") "resources" (list "events") "verbs" (list "create" "patch")) }}
+{{- if has "*" ($gw.allowedNamespaces | default list) }}
+---
+# Gateway client Secrets in any namespace (allowedNamespaces holds "*").
+# Only Secrets labelled ai.roundtable.io/gateway-token=true are watched.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}-client-secrets
+  labels:
+    {{- include "roundtable-operator.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: gateway
+rules:
+  {{- toYaml $rules | nindent 2 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}-client-secrets
+  labels:
+    {{- include "roundtable-operator.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: gateway
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $name }}-client-secrets
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ $.Release.Namespace }}
+{{- else }}
+{{- range $ns := uniq (prepend ($gw.allowedNamespaces | default list) ($gw.namespace | default $.Release.Namespace)) }}
+---
+# Gateway client Secrets, only in the namespaces callers may target.
+# Only Secrets labelled ai.roundtable.io/gateway-token=true are watched.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-client-secrets
+  namespace: {{ $ns }}
+  labels:
+    {{- include "roundtable-operator.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: gateway
+rules:
+  {{- toYaml $rules | nindent 2 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-client-secrets
+  namespace: {{ $ns }}
+  labels:
+    {{- include "roundtable-operator.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: gateway
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}-client-secrets
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
+{{- end }}
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -396,6 +469,7 @@ spec:
             - --schedule-runs={{ $scheduleRuns.enabled | default false }}
             - --schedule-result-retention={{ $scheduleRuns.resultRetention | default "720h" }}
             - --token-file=/var/run/secrets/roundtable/gateway/token
+            - --client-secrets={{ $clientSecrets.enabled | default false }}
             - --service-account-auth={{ $saAuth.enabled | default false }}
             {{- if $saAuth.enabled }}
             - --service-account-audience={{ $saAuth.audience | default "roundtable-gateway" }}

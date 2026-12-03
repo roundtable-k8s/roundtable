@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -569,6 +570,10 @@ type TokenAuth struct {
 	// Log records refused ServiceAccount tokens.
 	Log logr.Logger
 
+	// clients are the gateway clients defined as labelled Secrets, accepted
+	// besides the token file. nil accepts the token file only.
+	clients *ClientSecrets
+
 	mu       sync.Mutex
 	tokens   []staticToken
 	loadedAt time.Time
@@ -675,7 +680,47 @@ func (a *TokenAuth) matchToken(tok string) (staticToken, bool) {
 			match, found = tokens[i], true
 		}
 	}
-	return match, found
+	if a.clients == nil {
+		return match, found
+	}
+	// A token in a Secret is accepted only if it is in no other Secret and
+	// not in the token file: two clients sharing a value cannot be told
+	// apart, and a Secret must not take over a file token's name or grants.
+	var secrets []string
+	for key, t := range a.clients.snapshot() {
+		if subtle.ConstantTimeCompare(h[:], t.hash[:]) == 1 {
+			secrets = append(secrets, key.String())
+			match = t
+		}
+	}
+	switch {
+	case len(secrets) == 0:
+		return match, found
+	case len(secrets) == 1 && !found:
+		return match, true
+	}
+	slices.Sort(secrets)
+	a.Log.Info("Refused token: the same value is in more than one gateway client",
+		"secrets", secrets, "inTokenFile", found)
+	return staticToken{}, false
+}
+
+// UseClientSecrets accepts the gateway clients in c besides the token file.
+// Call it before serving.
+func (a *TokenAuth) UseClientSecrets(c *ClientSecrets) {
+	c.mu.Lock()
+	c.inFile = func(h [32]byte) bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		for i := range a.tokens {
+			if a.tokens[i].hash == h {
+				return true
+			}
+		}
+		return false
+	}
+	c.mu.Unlock()
+	a.clients = c
 }
 
 func (a *TokenAuth) valid(tok string) bool {

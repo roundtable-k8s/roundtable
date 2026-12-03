@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -34,8 +35,13 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	typedcorev1 "k8s.io/client-go/kubernetes/typed/core/v1"
+	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
@@ -93,7 +99,7 @@ func main() {
 		listen, metricsListen, natsURL, tokenFile, namespace, allowed, bucket, defaultImage, apiVersion string
 		defaultTimeout, maxTimeout, taskTTL, runTTL, scheduleRetention                                  time.Duration
 		maxInFlight, maxStreams                                                                         int
-		missionsEnabled, allowSkillGeneration, runsEnabled, hooksEnabled, saAuth                        bool
+		missionsEnabled, allowSkillGeneration, runsEnabled, hooksEnabled, saAuth, clientSecrets         bool
 		schedulesEnabled, scheduleRunsEnabled, snapshotsEnabled                                         bool
 		saAudience, saNamespaces, natsCreds                                                             string
 		maxBudgetUSD, hookRate, saReviewRate                                                            float64
@@ -148,6 +154,10 @@ func main() {
 	flag.Int64Var(&hookMaxBody, "hook-max-body-bytes", 1<<20, "Largest webhook body accepted.")
 	flag.Float64Var(&hookRate, "hook-rate", 2, "Webhook deliveries per second each Trigger accepts on average.")
 	flag.IntVar(&hookBurst, "hook-burst", 20, "Webhook deliveries each Trigger accepts at once.")
+	flag.BoolVar(&clientSecrets, "client-secrets", false,
+		"Also accept the bearer tokens of Secrets labelled ai.roundtable.io/gateway-token=true in the namespaces "+
+			"callers may target, one client per Secret (needs RBAC to get, list and watch Secrets there and to "+
+			"create Events).")
 	flag.BoolVar(&saAuth, "service-account-auth", false,
 		"Also accept Kubernetes ServiceAccount tokens, validated with a TokenReview (needs create on "+
 			"tokenreviews.authentication.k8s.io).")
@@ -202,7 +212,8 @@ func main() {
 		log.Error(err, "Unable to build scheme")
 		os.Exit(1)
 	}
-	k8s, err := client.New(ctrl.GetConfigOrDie(), client.Options{Scheme: scheme})
+	restCfg := ctrl.GetConfigOrDie()
+	k8s, err := client.New(restCfg, client.Options{Scheme: scheme})
 	if err != nil {
 		log.Error(err, "Unable to create Kubernetes client")
 		os.Exit(1)
@@ -300,6 +311,12 @@ func main() {
 	srv.RegisterOnShutdown(svc.CloseStreams)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	if clientSecrets {
+		if err := watchClientSecrets(ctx, restCfg, scheme, auth, namespace, splitList(allowed)); err != nil {
+			log.Error(err, "Unable to watch gateway client Secrets")
+			os.Exit(1)
+		}
+	}
 	if runsEnabled {
 		// Delete the gateway's finished run copies once they are past --run-ttl.
 		go svc.RunJanitor(ctx, min(max(runTTL/4, time.Minute), 10*time.Minute))
@@ -332,11 +349,38 @@ func main() {
 
 	log.Info("Starting gateway", "listen", listen, "missions", missionsEnabled, "runs", runsEnabled, "hooks", hooksEnabled,
 		"scheduleRuns", scheduleRunsEnabled, "knightSnapshots", snapshotsEnabled,
-		"serviceAccountAuth", saAuth, "serviceAccountAudience", saAudience,
+		"serviceAccountAuth", saAuth, "serviceAccountAudience", saAudience, "clientSecrets", clientSecrets,
 		"schedules", schedulesEnabled,
 		"namespace", namespace, "nats", natsURL)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Error(err, "Gateway server failed")
 		os.Exit(1)
 	}
+}
+
+// watchClientSecrets makes auth accept the gateway clients defined as
+// labelled Secrets in the gateway's namespace and the allowed ones (every
+// namespace with "*"), and reports malformed Secrets as Events on them.
+func watchClientSecrets(ctx context.Context, cfg *rest.Config, scheme *runtime.Scheme, auth *gateway.TokenAuth,
+	namespace string, allowed []string) error {
+	cs, err := kubernetes.NewForConfig(cfg)
+	if err != nil {
+		return err
+	}
+	bc := record.NewBroadcaster(record.WithContext(ctx))
+	bc.StartRecordingToSink(&typedcorev1.EventSinkImpl{Interface: cs.CoreV1().Events("")})
+	go func() {
+		<-ctx.Done()
+		bc.Shutdown()
+	}()
+	rec := bc.NewRecorder(scheme, corev1.EventSource{Component: gatewayServiceName})
+	clients := gateway.NewClientSecrets(rec, ctrl.Log.WithName("gateway").WithName("clients"))
+	auth.UseClientSecrets(clients)
+	namespaces := []string{namespace}
+	if slices.Contains(allowed, "*") {
+		namespaces = nil
+	} else {
+		namespaces = append(namespaces, allowed...)
+	}
+	return gateway.WatchClientSecrets(ctx, cfg, scheme, namespaces, clients)
 }

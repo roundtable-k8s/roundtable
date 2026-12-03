@@ -106,6 +106,17 @@ the kind and the message. Its look-at-next is the Mission's status.
 | `NotificationFailed` | Notification helper | The webhook failed permanently (no more retries) | The message has the error; the receiver |
 | `NotificationRetrying` | Notification helper | A delivery failed and will be retried | The receiver, if it keeps repeating |
 
+## Gateway client Secrets
+
+Emitted by the gateway (source `roundtable-gateway`) on a Secret labelled
+`ai.roundtable.io/gateway-token: "true"`, see [clients as
+Secrets](gateway.md#clients-as-secrets).
+
+| Reason | Emitted by | When it fires | Look at next |
+| --- | --- | --- | --- |
+| `InvalidGatewayClient` | Gateway | The Secret is not used as a client: no or short `token`, a bad caller name, or a bad `ai.roundtable.io/tables` annotation (the message says which). Other clients keep working | Fix the Secret; it is picked up on the next change |
+| `DuplicateGatewayToken` | Gateway | The Secret's token is also in the token file or in another client Secret; the gateway refuses that token until each client has its own | Give the client a new value, or remove the duplicate |
+
 ## Events stream
 
 Besides Kubernetes Events, the operator publishes a small JSON message on the
