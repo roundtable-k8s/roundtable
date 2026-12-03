@@ -216,9 +216,36 @@ func (s *Service) scheduleGrant(ctx context.Context, r client.Reader, ns string,
 		}
 		return own, s.chainGranted(ctx, c)
 	case target.Mission != nil:
-		return own, own != ""
+		// The mission runs on roundTableRef, but it may also name knights, a
+		// planner and chains: like StartMission, each must be granted.
+		return own, own != "" && s.missionTargetRefsGranted(ctx, r, ns, target.Mission)
 	}
 	return own, false
+}
+
+// missionTargetRefsGranted reports whether every knight, planner knight and
+// chain a mission target names is granted (the check checkMissionRefs makes
+// for StartMission). A chain that cannot be read is not granted.
+func (s *Service) missionTargetRefsGranted(ctx context.Context, r client.Reader, ns string, m *aiv1alpha1.TriggerMissionTarget) bool {
+	knights := slices.Clone(m.Knights)
+	if m.Planner != nil && m.Planner.Knight != "" {
+		knights = append(knights, m.Planner.Knight)
+	}
+	for _, k := range knights {
+		if !s.knightGranted(ctx, ns, k) {
+			return false
+		}
+	}
+	for _, ref := range m.Chains {
+		if r == nil {
+			return false
+		}
+		c := &aiv1alpha1.Chain{}
+		if err := r.Get(ctx, types.NamespacedName{Namespace: ns, Name: ref.Name}, c); err != nil || !s.chainGranted(ctx, c) {
+			return false
+		}
+	}
+	return true
 }
 
 // authorizeSchedule refuses (404) a schedule whose table the restricted

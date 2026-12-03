@@ -69,6 +69,17 @@ func TestTableGrantsSchedules(t *testing.T) {
 		// The target is granted but the own roundTableRef is not.
 		tableSchedule("dev-own-s", "dev", knightTarget("home")),
 		tableSchedule("home-mission-s", "personal", aiv1alpha1.TriggerTarget{Mission: &aiv1alpha1.TriggerMissionTarget{Objective: "x"}}),
+		tableSchedule("mission-dev-knight-s", "personal", missionTarget(func(m *aiv1alpha1.TriggerMissionTarget) { m.Knights = []string{"operator"} })),
+		tableSchedule("mission-dev-planner-s", "personal", missionTarget(func(m *aiv1alpha1.TriggerMissionTarget) {
+			m.Planner = &aiv1alpha1.TriggerMissionPlanner{Knight: "operator"}
+		})),
+		tableSchedule("mission-dev-chain-s", "personal", missionTarget(func(m *aiv1alpha1.TriggerMissionTarget) {
+			m.Chains = []aiv1alpha1.TriggerMissionChain{{Name: "dev-chain"}}
+		})),
+		tableSchedule("mission-home-refs-s", "personal", missionTarget(func(m *aiv1alpha1.TriggerMissionTarget) {
+			m.Knights = []string{"home"}
+			m.Chains = []aiv1alpha1.TriggerMissionChain{{Name: "home-chain"}}
+		})),
 		tableSchedule("dev-mission-s", "dev", aiv1alpha1.TriggerTarget{Mission: &aiv1alpha1.TriggerMissionTarget{Objective: "x"}}),
 	} {
 		if err := svc.Schedules.Create(ctx, s); err != nil {
@@ -76,8 +87,9 @@ func TestTableGrantsSchedules(t *testing.T) {
 		}
 	}
 	desk := deskCtx()
-	granted := []string{"home-chain-s", "home-knight-s", "home-mission-s", "mixed-chain-s"}
-	denied := []string{"bypass-chain-s", "bypass-knight-s", "dev-chain-s", "dev-mission-s", "dev-own-s", "split-chain-s"}
+	granted := []string{"home-chain-s", "home-knight-s", "home-mission-s", "mission-home-refs-s", "mixed-chain-s"}
+	denied := []string{"bypass-chain-s", "bypass-knight-s", "dev-chain-s", "dev-mission-s", "dev-own-s",
+		"mission-dev-chain-s", "mission-dev-knight-s", "mission-dev-planner-s", "split-chain-s"}
 
 	list, err := svc.ListSchedules(desk, ScheduleFilter{})
 	if err != nil {
@@ -110,8 +122,12 @@ func TestTableGrantsSchedules(t *testing.T) {
 	// Create and replace: 403 for an ungranted target, including a granted
 	// own roundTableRef on an ungranted target.
 	for name, req := range map[string]ScheduleRequest{
-		"dev knight":  {Name: "n1", Spec: tableSchedule("", "", knightTarget("operator")).Spec},
-		"bypass":      {Name: "n2", Spec: tableSchedule("", "personal", chainTarget("dev-chain")).Spec},
+		"dev knight":                {Name: "n1", Spec: tableSchedule("", "", knightTarget("operator")).Spec},
+		"bypass":                    {Name: "n2", Spec: tableSchedule("", "personal", chainTarget("dev-chain")).Spec},
+		"mission with a dev knight": {Name: "n4", Spec: tableSchedule("", "personal", missionTarget(func(m *aiv1alpha1.TriggerMissionTarget) { m.Knights = []string{"operator"} })).Spec},
+		"mission with a dev chain": {Name: "n5", Spec: tableSchedule("", "personal", missionTarget(func(m *aiv1alpha1.TriggerMissionTarget) {
+			m.Chains = []aiv1alpha1.TriggerMissionChain{{Name: "dev-chain"}}
+		})).Spec},
 		"split chain": {Name: "n3", Spec: tableSchedule("", "", chainTarget("split-chain")).Spec},
 	} {
 		if _, err := svc.CreateSchedule(desk, req); !errors.Is(err, ErrForbidden) {
@@ -223,4 +239,10 @@ func scheduleViewNames(vs []*ScheduleView) []string {
 		out = append(out, v.Name)
 	}
 	return out
+}
+
+func missionTarget(f func(*aiv1alpha1.TriggerMissionTarget)) aiv1alpha1.TriggerTarget {
+	m := &aiv1alpha1.TriggerMissionTarget{Objective: "x"}
+	f(m)
+	return aiv1alpha1.TriggerTarget{Mission: m}
 }

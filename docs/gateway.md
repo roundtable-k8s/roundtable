@@ -148,7 +148,8 @@ before the Trigger's own `roundTableRef`, so a granted `roundTableRef` on an
 ungranted target would otherwise run work on a table the token cannot reach.
 A chain target without `roundTableRef` counts as granted when every step's
 knight is on a granted table; a mission target runs on the Trigger's
-`roundTableRef`, which must be granted. A schedule whose target cannot be
+`roundTableRef`, which must be granted, and every knight, planner knight and
+chain the mission names must be granted too, as for `POST /v1/missions`. A schedule whose target cannot be
 resolved is not granted.
 
 - List schedules (and `list_schedules`) returns only granted schedules, never
