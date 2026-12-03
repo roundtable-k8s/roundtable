@@ -19,6 +19,7 @@ limitations under the License.
 package e2e
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -29,6 +30,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	networkingv1 "k8s.io/api/networking/v1"
 
 	"github.com/roundtable-k8s/roundtable/test/utils"
 )
@@ -47,6 +49,10 @@ const (
 	traceChain       = "trace-e2e"
 	traceTasksPrefix = "e2e.tasks."
 	traceResultsPfx  = "e2e.results."
+	// traceEgressPolicy is the stub knight's egress policy (knight-<name>-egress).
+	traceEgressPolicy = "knight-" + traceKnight + "-egress"
+	// traceCollectorPort is the collector's OTLP gRPC port (the chart default).
+	traceCollectorPort = 4317
 )
 
 // traceSteps are the Chain's steps, in order.
@@ -109,6 +115,7 @@ var _ = Describe("Chain trace", Ordered, Label(tierTrace), func() {
 		for _, args := range [][]string{
 			{"get", "chain", traceChain, "-n", traceNamespace, "-o", "yaml"},
 			{"get", "knight,pods", "-n", traceNamespace, "-o", "wide"},
+			{"get", "networkpolicy", "-n", traceNamespace, "-o", "yaml"},
 			{"logs", "deployment/" + traceRelease, "-n", traceNamespace, "--tail=200"},
 			{"logs", "-l", "app.kubernetes.io/name=knight", "-n", traceNamespace, "--tail=100"},
 			{"logs", "deployment/" + traceCollector, "-n", traceNamespace, "--tail=50"},
@@ -153,6 +160,69 @@ var _ = Describe("Chain trace", Ordered, Label(tierTrace), func() {
 		traceID := runChain("run-2")
 		Eventually(func(g Gomega) {
 			checkChainTrace(g, collectorOutput(g), traceID, false)
+		}, 2*time.Minute, 3*time.Second).Should(Succeed())
+	})
+
+	// #1172: with the chart collector, telemetry.otlp.endpoint left empty (the
+	// chart's default endpoint) and the knight behind default-deny egress, the
+	// knight's own spans (invoke_agent, chat) must still reach the collector,
+	// not only the operator's.
+	//
+	// kind has no Cilium, so the operator renders the fallback NetworkPolicy.
+	// That fallback opens the port of a collector it does not recognise as an
+	// in-cluster peer to any destination, and kindnet's NetworkPolicy
+	// enforcement is not something this test relies on. So the export passing
+	// alone does not prove the egress rule is right: the rendered rule is
+	// asserted too (the collector as an in-cluster namespace peer, and its port
+	// not opened to any destination). With Cilium, an endpoint the operator
+	// does not recognise becomes a toFQDNs rule that drops the export.
+	It("exports the knight's spans with the default endpoint and an egress-isolated knight", func() {
+		By("turning default-deny knight egress on, with the chart's default collector endpoint")
+		_, err := utils.Run(exec.Command("helm", "upgrade", traceRelease, "charts/roundtable-operator",
+			"-n", traceNamespace, "-f", traceValues, "--set", "isolation.egress.mode=deny",
+			"--wait", "--timeout", "5m"))
+		Expect(err).NotTo(HaveOccurred())
+
+		By("taking the stub knight's egress opt-out away")
+		_, err = utils.Run(exec.Command("kubectl", "patch", "knight", traceKnight, "-n", traceNamespace,
+			"--type=json", "-p", `[{"op":"remove","path":"/spec/isolation/egress"}]`))
+		Expect(err).NotTo(HaveOccurred())
+
+		By("waiting for the knight's egress policy to allow the collector as an in-cluster peer")
+		Eventually(func(g Gomega) {
+			out, err := utils.Run(exec.Command("kubectl", "get", "networkpolicy", traceEgressPolicy,
+				"-n", traceNamespace, "-o", "json"))
+			g.Expect(err).NotTo(HaveOccurred())
+			var np networkingv1.NetworkPolicy
+			g.Expect(json.Unmarshal([]byte(out), &np)).To(Succeed())
+			checkCollectorEgress(g, np)
+		}, 2*time.Minute, 2*time.Second).Should(Succeed())
+
+		By("waiting until only a ready knight pod exporting to the chart's default endpoint is left")
+		Eventually(func(g Gomega) {
+			out, err := utils.Run(exec.Command("kubectl", "get", "pods", "-n", traceNamespace,
+				"-l", "app.kubernetes.io/name=knight,app.kubernetes.io/instance="+traceKnight,
+				"-o", `jsonpath={range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|`+
+					`{.status.containerStatuses[?(@.name=="app")].ready}|`+
+					`{.spec.containers[?(@.name=="app")].env[?(@.name=="ROUNDTABLE_TELEMETRY_CAPTURE_CONTENT")].value}|`+
+					`{.spec.containers[?(@.name=="app")].env[?(@.name=="OTEL_EXPORTER_OTLP_ENDPOINT")].value}{"\n"}{end}`))
+			g.Expect(err).NotTo(HaveOccurred())
+			pods := utils.GetNonEmptyLines(out)
+			g.Expect(pods).To(HaveLen(1), "knight pods: %v", pods)
+			f := strings.Split(pods[0], "|")
+			g.Expect(f).To(HaveLen(5))
+			g.Expect(f[1]).To(BeEmpty(), "pod is terminating")
+			g.Expect(f[2]).To(Equal("true"), "pod is not ready")
+			g.Expect(f[3]).To(Equal("true"), "capture content env")
+			g.Expect(f[4]).To(ContainSubstring(traceCollector+"."+traceNamespace),
+				"the knight does not export to the chart's default collector endpoint")
+		}, 5*time.Minute, 2*time.Second).Should(Succeed())
+
+		traceID := runChain("run-3")
+		Eventually(func(g Gomega) {
+			// checkChainTrace asserts each step's invoke_agent span (the
+			// knight's) under the operator's task publish.
+			checkChainTrace(g, collectorOutput(g), traceID, true)
 		}, 2*time.Minute, 3*time.Second).Should(Succeed())
 	})
 })
@@ -294,6 +364,37 @@ func checkTraceSpans(g Gomega, all []utils.Span, traceID string, captureContent 
 			}
 		}
 	}
+}
+
+// checkCollectorEgress asserts that the knight's egress NetworkPolicy allows
+// the chart's collector as an in-cluster peer (its namespace) on the OTLP
+// port, and does not open that port to any destination: the fallback for a
+// collector endpoint the operator does not recognise as in-cluster (#1172).
+func checkCollectorEgress(g Gomega, np networkingv1.NetworkPolicy) {
+	hasPort := func(r networkingv1.NetworkPolicyEgressRule) bool {
+		for _, p := range r.Ports {
+			if p.Port != nil && p.Port.IntValue() == traceCollectorPort {
+				return true
+			}
+		}
+		return false
+	}
+	inCluster := false
+	for _, r := range np.Spec.Egress {
+		if !hasPort(r) {
+			continue
+		}
+		g.Expect(r.To).NotTo(BeEmpty(),
+			"port %d is open to any destination: the collector endpoint is not an in-cluster peer", traceCollectorPort)
+		for _, peer := range r.To {
+			if peer.NamespaceSelector != nil &&
+				peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] == traceNamespace {
+				inCluster = true
+			}
+		}
+	}
+	g.Expect(inCluster).To(BeTrue(), "no egress rule allows the collector's namespace %s on port %d",
+		traceNamespace, traceCollectorPort)
 }
 
 func spansForTask(spans []utils.Span, taskID string) []utils.Span {
