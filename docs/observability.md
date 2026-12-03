@@ -94,7 +94,7 @@ The chart's `telemetry` block (from
 telemetry:
   enabled: false
   otlp:
-    endpoint: ""          # e.g. http://otel-collector.observability:4317
+    endpoint: ""          # e.g. http://otel-collector.observability.svc.cluster.local:4317
     protocol: grpc        # grpc | http/protobuf
   sampling:
     ratio: 1.0            # parentbased_traceidratio
@@ -152,6 +152,25 @@ telemetry:
 
 Every key is described in [helm-values.md](helm-values.md#telemetry).
 
+### The collector endpoint and knight egress
+
+With `telemetry.collector.enabled` and an empty `telemetry.otlp.endpoint`, the
+chart points the operator, gateway and dashboard at its collector Service as
+`http://<release>-roundtable-operator-otel-collector.<namespace>.svc.cluster.local:<port>`
+(4317 for `grpc`, 4318 for `http/protobuf`).
+
+Knight egress only treats an OTLP host of the form
+`<svc>.<ns>.svc` or `<svc>.<ns>.svc.cluster.local` as a cluster Service. For
+those, the CiliumNetworkPolicy allows the collector's namespace
+(`toEndpoints`) and the fallback NetworkPolicy (`RenderEgressNetworkPolicy`)
+allows that namespace on the collector port. Any other host, including the
+short `<svc>.<ns>` and a bare `<svc>`, is treated as external: Cilium gets a
+`toFQDNs` rule, which never matches a Service's cluster IP, so isolated
+knights cannot export; the fallback NetworkPolicy can't match hostnames and
+opens the port to any destination instead. So when you set
+`telemetry.otlp.endpoint` (or a RoundTable's `spec.telemetry.otlpEndpoint`)
+to an in-cluster collector, write the host as `<svc>.<ns>.svc[.cluster.local]`.
+
 ### Per-table override: RoundTable `spec.telemetry`
 
 A RoundTable can override the chart values for its own knights (#345), for
@@ -165,7 +184,7 @@ metadata:
   name: fleet-a
 spec:
   telemetry:
-    otlpEndpoint: http://otel-collector.tenant-a:4317   # OTEL_EXPORTER_OTLP_ENDPOINT
+    otlpEndpoint: http://otel-collector.tenant-a.svc.cluster.local:4317   # OTEL_EXPORTER_OTLP_ENDPOINT
     otlpProtocol: grpc                                   # grpc | http/protobuf
     samplingRatio: "0.25"                                # parentbased_traceidratio
     captureContent: false                                # no prompt/response text

@@ -14,7 +14,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 
 rendered="$("$HELM" template rt "$chart" -n roundtable -f "$dir/values-telemetry.yaml")"
 
-endpoint="http://rt-roundtable-operator-otel-collector.roundtable:4317"
+endpoint="http://rt-roundtable-operator-otel-collector.roundtable.svc.cluster.local:4317"
 # endpoint_of <manifests> <deployment>: the OTLP endpoint a Deployment exports to.
 endpoint_of() {
   yq -r 'select(.kind == "Deployment" and .metadata.name == "'"$2"'")

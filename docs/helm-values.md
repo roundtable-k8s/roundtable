@@ -507,7 +507,7 @@ operator (see "Per-table override" below).
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `telemetry.enabled` | bool | `false` | Turn OTel export on |
-| `telemetry.otlp.endpoint` | string | `""` | `OTEL_EXPORTER_OTLP_ENDPOINT`, e.g. `http://otel-collector.observability:4317`; omitted when empty |
+| `telemetry.otlp.endpoint` | string | `""` | `OTEL_EXPORTER_OTLP_ENDPOINT`, e.g. `http://otel-collector.observability.svc.cluster.local:4317`; omitted when empty |
 | `telemetry.otlp.protocol` | string | `grpc` | `OTEL_EXPORTER_OTLP_PROTOCOL`: `grpc` or `http/protobuf` |
 | `telemetry.sampling.ratio` | number | `1.0` | `OTEL_TRACES_SAMPLER_ARG` (sampler `parentbased_traceidratio`) |
 | `telemetry.captureContent` | bool | `true` | `ROUNDTABLE_TELEMETRY_CAPTURE_CONTENT`: prompt/response text on gen_ai spans, redacted before export |
