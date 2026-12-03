@@ -237,6 +237,7 @@ helm-check: helm ## Lint the Helm chart (also with values-minimal.yaml and the v
 	HELM="$(HELM)" scripts/check-grafana-dashboards.sh
 	HELM="$(HELM)" scripts/check-telemetry-env.sh
 	HELM="$(HELM)" scripts/check-observability-example.sh
+	HELM="$(HELM)" scripts/check-victoria-example.sh
 	scripts/check-observability-doc.sh
 	scripts/check-metrics-doc.sh
 	scripts/check-events-doc.sh

@@ -1,0 +1,28 @@
+# The observability standard: VictoriaTraces for traces, VictoriaLogs for log
+# events (Claude Code's user_prompt and assistant_response), Prometheus for
+# metrics (scraped from the pods, not through the collector). Verified with
+# VictoriaTraces v0.13.0 and the victoria-logs-single chart 0.13.x.
+#
+# Replace the two Service hosts with yours, then:
+#   helm upgrade --install roundtable oci://ghcr.io/roundtable-k8s/charts/roundtable-operator \
+#     -n roundtable -f examples/observability/victoria/values.yaml
+telemetry:
+  enabled: true
+  captureContent: true
+  collector:
+    enabled: true
+    # The logs pipeline gets the same memory_limiter, redaction and batch
+    # processors as traces.
+    exporters:
+      debug: null                      # helm merges maps; null removes the default
+      otlphttp/victoriatraces:
+        traces_endpoint: http://victoria-traces.observability.svc.cluster.local:10428/insert/opentelemetry/v1/traces
+      otlphttp/victorialogs:
+        logs_endpoint: http://victoria-logs.observability.svc.cluster.local:9428/insert/opentelemetry/v1/logs
+        headers:
+          # Without it every resource attribute, pod name included, becomes a stream field.
+          VL-Stream-Fields: service.name,roundtable.table,roundtable.knight
+    pipelines:
+      traces: [otlphttp/victoriatraces]
+      metrics: []
+      logs: [otlphttp/victorialogs]

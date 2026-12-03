@@ -48,5 +48,17 @@ Dashboard: Service {{ include "roundtable-operator.fullname" . }}-dashboard.
 
 Check it works: helm test {{ .Release.Name }} -n {{ .Release.Namespace }}
 {{- end }}
+{{- $t := .Values.telemetry }}
+{{- if and $t.enabled $t.captureContent $t.collector.enabled }}
+{{- $keepsLogs := false }}
+{{- range ($t.collector.pipelines.logs | default list) }}{{ if ne (toString .) "debug" }}{{ $keepsLogs = true }}{{ end }}{{ end }}
+{{- if not $keepsLogs }}
+
+WARNING: Claude knights' prompts and replies are not kept. Claude Code sends
+them as OTLP log events, and the collector's logs pipeline has no exporter other
+than debug. Add a logs exporter (telemetry.collector.pipelines.logs); see
+docs/observability.md and examples/observability/victoria/.
+{{- end }}
+{{- end }}
 
 Docs: docs/getting-started.md, docs/troubleshooting.md, docs/install.md.
