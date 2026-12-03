@@ -372,7 +372,11 @@ dashboard:
     runAsUser: 65532
     runAsGroup: 65532
   # Token the dashboard sends to the gateway (mounted read-only; the dashboard
-  # re-reads it on a 401). Empty = the gateway's own token Secret and key.
+  # re-reads it on a 401). Empty = the gateway's own token Secret and key (its
+  # first line). With gateway.auth.clientSecrets.enabled, tokenSecret can name
+  # a labelled per-client Secret in the release namespace (key "token"; set
+  # tokenKey: token if gateway.auth.secretKey is not "token"), so the token
+  # file's first-line rule no longer applies.
   gateway:
     tokenSecret: ""
     tokenKey: ""
@@ -434,9 +438,21 @@ gateway:
   # the named RoundTables (knights, tasks, chains, runs and missions on other
   # tables answer 404; schedules and dead letters are refused for now). See
   # docs/gateway.md#limiting-a-token-to-roundtables.
+  #
+  # Clients as Secrets: with clientSecrets.enabled, every Secret labelled
+  # ai.roundtable.io/gateway-token: "true" in the namespaces callers may target
+  # is a client of its own (key "token"; caller name from the annotation
+  # ai.roundtable.io/caller-name, else the Secret's name; optional grants in
+  # ai.roundtable.io/tables: "personal,<ns>/<table>"). Create, rotate or
+  # revoke one without touching the token file. The gateway gets get/list/watch
+  # on Secrets and create on Events in those namespaces (it watches only the
+  # labelled ones). A value in both the file and a Secret, or in two Secrets,
+  # is refused. See docs/gateway.md#clients-as-secrets.
   auth:
     existingSecret: ""
     secretKey: token
+    clientSecrets:
+      enabled: true
   # In-cluster callers authenticate with their own Kubernetes ServiceAccount
   # token (a projected token with this audience), so a CronJob or sync job
   # needs no stored credential. The gateway validates a bearer token that is
