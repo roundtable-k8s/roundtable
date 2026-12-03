@@ -55,7 +55,15 @@ cdocs="$(render --set telemetry.collector.enabled=true --show-only templates/ote
 for k in Deployment Service ConfigMap; do has "$cdocs" "^kind: $k\$" "collector $k missing"; done
 has "$cdocs" 'readOnlyRootFilesystem: true' "collector not read-only"
 has "$cdocs" 'automountServiceAccountToken: false' "collector mounts SA token"
-[ "$(grep -c 'value: "http://rt-roundtable-operator-otel-collector.obs:4317"' <<<"$col")" = 3 ] || fail "default endpoint must point at collector Service on all three Deployments"
+[ "$(grep -c 'value: "http://rt-roundtable-operator-otel-collector.obs.svc.cluster.local:4317"' <<<"$col")" = 3 ] || fail "default endpoint must point at collector Service on all three Deployments"
+# The default endpoint must be <svc>.<ns>.svc.cluster.local: the operator only
+# treats .svc[.cluster.local] hosts as cluster Services, so a shorter name gets
+# a Cilium toFQDNs rule that never matches and isolated knights can't export (#1173).
+for ep in $(grep -o 'value: "http://[^"]*otel-collector[^"]*"' <<<"$col" | sed 's/^value: "//; s/"$//'); do
+  [[ "$ep" =~ ^http://[a-z0-9-]+\.obs\.svc\.cluster\.local:4317$ ]] || fail "default collector endpoint $ep is not <svc>.<ns>.svc.cluster.local"
+done
+colh="$(render -n obs --set telemetry.enabled=true --set telemetry.collector.enabled=true --set telemetry.otlp.protocol=http/protobuf)"
+[ "$(grep -c 'value: "http://rt-roundtable-operator-otel-collector.obs.svc.cluster.local:4318"' <<<"$colh")" = 3 ] || fail "http/protobuf default endpoint must be the collector Service's .svc.cluster.local name on 4318"
 tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
 yq 'select(.kind == "ConfigMap") | .data["config.yaml"]' <<<"$cdocs" >"$tmp"
 yq -e '(.service.pipelines | keys | join(",")) == "logs,metrics,traces"' "$tmp" >/dev/null || fail "collector config does not parse or lacks pipelines"

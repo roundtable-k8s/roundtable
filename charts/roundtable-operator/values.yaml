@@ -291,7 +291,7 @@ networkPolicy:
 telemetry:
   enabled: false
   otlp:
-    endpoint: ""          # e.g. http://otel-collector.observability:4317
+    endpoint: ""          # e.g. http://otel-collector.observability.svc.cluster.local:4317
     protocol: grpc        # grpc | http/protobuf
   sampling:
     ratio: 1.0            # parentbased_traceidratio

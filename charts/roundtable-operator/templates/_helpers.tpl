@@ -108,12 +108,14 @@ Name of the optional OpenTelemetry Collector Deployment and Service.
 {{- end }}
 
 {{/*
-In-cluster OTLP endpoint of the optional collector: gRPC (4317) unless
+In-cluster OTLP endpoint of the optional collector, as
+<svc>.<ns>.svc.cluster.local so the operator recognises it as a cluster Service
+and knight egress allows it by namespace (#1173): gRPC (4317) unless
 telemetry.otlp.protocol is http/protobuf (4318).
 */}}
 {{- define "roundtable-operator.collectorEndpoint" -}}
 {{- $port := ternary 4318 4317 (eq .Values.telemetry.otlp.protocol "http/protobuf") -}}
-{{- printf "http://%s.%s:%d" (include "roundtable-operator.collectorName" .) .Release.Namespace (int $port) }}
+{{- printf "http://%s.%s.svc.cluster.local:%d" (include "roundtable-operator.collectorName" .) .Release.Namespace (int $port) }}
 {{- end }}
 
 {{/*

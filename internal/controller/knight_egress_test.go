@@ -1018,6 +1018,8 @@ func TestRenderEgressOTLPCollector(t *testing.T) {
 		ports               []int32
 	}{
 		{"in-cluster", "http://otel-collector.observability.svc:4318", "toEndpoints", true, []int32{4318}},
+		// The chart's default collector endpoint form (#1173).
+		{"in-cluster fqdn", "http://otel-collector.observability.svc.cluster.local:4318", "toEndpoints", true, []int32{4318}},
 		{"external", "https://otlp.example.com:4317", "toFQDNs", false, []int32{4317}},
 		{"default ports", "http://collector.example.com", "toFQDNs", false, []int32{4317, 4318}},
 		{"ip", "http://10.1.2.3:4317", "toCIDR", false, []int32{4317}},
@@ -1060,4 +1062,68 @@ func TestRenderEgressOTLPCollector(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestParseOTLPPeerHostForms pins which collector host forms count as a
+// cluster Service (#1173): only <svc>.<ns>.svc[.cluster.local]. The short
+// <svc>.<ns> and a bare <svc> are treated as external hosts, so Cilium gets a
+// toFQDNs rule (which never matches a Service) and the fallback NetworkPolicy
+// opens the port to any destination.
+func TestParseOTLPPeerHostForms(t *testing.T) {
+	k := testEgressKnight("")
+	s := missionpkg.DefaultNetPolSettings()
+	baseNP := RenderEgressNetworkPolicy(k, EgressAllowlist{}, s)
+
+	cases := []struct {
+		name, endpoint, host, namespace, ruleKey string
+		inCluster                                bool
+	}{
+		{"svc.ns", "http://otel-collector.obs:4317", "otel-collector.obs", "", "toFQDNs", false},
+		{"svc.ns.svc", "http://otel-collector.obs.svc:4317", "otel-collector.obs.svc", "obs", "toEndpoints", true},
+		{"svc.ns.svc.cluster.local", "http://otel-collector.obs.svc.cluster.local:4317", "otel-collector.obs.svc.cluster.local", "obs", "toEndpoints", true},
+		{"svc.ns.svc.cluster.local trailing dot", "http://otel-collector.obs.svc.cluster.local.:4317", "otel-collector.obs.svc.cluster.local", "obs", "toEndpoints", true},
+		{"bare svc", "http://otel-collector:4317", "otel-collector", "", "toFQDNs", false},
+		{"no scheme", "otel-collector.obs.svc.cluster.local:4317", "otel-collector.obs.svc.cluster.local", "obs", "toEndpoints", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p := parseOTLPPeer(c.endpoint)
+			require.NotNil(t, p)
+			assert.Equal(t, c.host, p.host)
+			assert.Equal(t, c.inCluster, p.inCluster)
+			assert.Equal(t, c.namespace, p.namespace)
+			assert.Equal(t, []int32{4317}, p.ports)
+
+			rules := ciliumOTLPRules(c.endpoint)
+			require.Len(t, rules, 1)
+			rule := rules[0].(map[string]any)
+			require.Contains(t, rule, c.ruleKey)
+			if c.inCluster {
+				assert.NotContains(t, rule, "toFQDNs")
+				sel := rule["toEndpoints"].([]any)[0].(map[string]any)["matchLabels"].(map[string]any)
+				assert.Equal(t, c.namespace, sel["k8s:io.kubernetes.pod.namespace"])
+			}
+
+			np := RenderEgressNetworkPolicy(k, EgressAllowlist{OTLPEndpoint: c.endpoint}, s)
+			var nsRule bool
+			for _, r := range np.Spec.Egress {
+				if len(r.To) == 1 && r.To[0].NamespaceSelector != nil &&
+					r.To[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] == "obs" {
+					nsRule = true
+					assert.Equal(t, []int32{4317}, npPorts(r))
+				}
+			}
+			assert.Equal(t, c.inCluster, nsRule, "namespace rule for the collector")
+			if c.inCluster {
+				require.Len(t, np.Spec.Egress, len(baseNP.Spec.Egress)+1)
+			} else {
+				// Not a cluster name: the port is opened to any destination.
+				require.Len(t, np.Spec.Egress, len(baseNP.Spec.Egress))
+				assert.Contains(t, npPorts(np.Spec.Egress[len(np.Spec.Egress)-1]), int32(4317))
+			}
+		})
+	}
+
+	assert.Nil(t, parseOTLPPeer(""))
+	assert.Nil(t, ciliumOTLPRules(""))
 }
