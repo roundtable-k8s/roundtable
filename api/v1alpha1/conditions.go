@@ -88,8 +88,9 @@ const (
 	// Status=True means a CiliumNetworkPolicy limits egress to DNS, NATS and
 	// the allowed hosts and Services (reason FQDNPolicyApplied, or
 	// ServiceNotFound when an allowed Service is missing or has no selector
-	// and its rule is left out). Status=False means the hostname allowlist
-	// can't be enforced (FQDNPolicyUnavailable: a NetworkPolicy allows the
+	// and its rule is left out, DerivedPeerNotInCluster when the NATS URL or
+	// OTLP endpoint looks in-cluster but can't be allowed as an in-cluster
+	// peer). Status=False means the hostname allowlist can't be enforced (FQDNPolicyUnavailable: a NetworkPolicy allows the
 	// allowed ports to any destination) or the policy failed to apply.
 	ConditionKnightEgressRestricted = "EgressRestricted"
 
@@ -428,6 +429,13 @@ const (
 	// but at least one spec.egress.allowedServices entry names a Service that
 	// does not exist or has no pod selector, so its rule is left out.
 	ReasonEgressServiceNotFound = "ServiceNotFound"
+
+	// ReasonDerivedPeerNotInCluster indicates the CiliumNetworkPolicy is
+	// applied, but a derived peer (the NATS URL or the OTLP endpoint) has an
+	// in-cluster-looking host that can't be allowed as an in-cluster peer (a
+	// bare name without a Service, or a malformed .svc name), so it is
+	// treated as an external host. Also the reason of the Warning event.
+	ReasonDerivedPeerNotInCluster = "DerivedPeerNotInCluster"
 
 	// ReasonIsolated indicates the knight runs under a RuntimeClass and
 	// behind an egress policy with hostname rules.

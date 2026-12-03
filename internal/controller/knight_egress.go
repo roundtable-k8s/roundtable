@@ -102,6 +102,11 @@ type EgressAllowlist struct {
 	// OTLPEndpoint is the telemetry collector URL the knight exports to
 	// (empty: telemetry is off, so no collector peer is allowed).
 	OTLPEndpoint string
+	// PeerNamespaces maps the host of a derived peer (NATS URL, OTLP
+	// endpoint) written as <svc>.<ns> or a bare <svc> to the namespace of the
+	// Service it names. resolveDerivedPeers sets it only for hosts whose
+	// Service exists; other short hosts stay external.
+	PeerNamespaces map[string]string
 }
 
 // EgressServicePeer is an allowed in-cluster Service resolved to its pods.
@@ -310,8 +315,8 @@ func RenderCiliumEgressPolicy(k *aiv1alpha1.Knight, allow EgressAllowlist, s mis
 			}},
 		},
 	}
-	egress = append(egress, ciliumNATSRules(k.Spec.NATS.URL, s)...)
-	egress = append(egress, ciliumOTLPRules(allow.OTLPEndpoint)...)
+	egress = append(egress, ciliumNATSRules(k.Spec.NATS.URL, allow.PeerNamespaces, s)...)
+	egress = append(egress, ciliumOTLPRules(allow.OTLPEndpoint, allow.PeerNamespaces)...)
 	egress = append(egress, map[string]any{"toEntities": []any{"kube-apiserver"}})
 	baseline := allow.baselineHostsByPort()
 	for _, p := range slices.Sorted(maps.Keys(baseline)) {
@@ -372,11 +377,11 @@ func ciliumFQDNRule(hosts []string, ports []int32) map[string]any {
 // ciliumNATSRules allows TCP to each NATS server: to the NATS pods when the
 // host is a cluster service name, otherwise to any destination on the port
 // (the same trade-off as the mission NetworkPolicy).
-func ciliumNATSRules(rawURL string, s missionpkg.NetPolSettings) []any {
+func ciliumNATSRules(rawURL string, peers map[string]string, s missionpkg.NetPolSettings) []any {
 	var rules []any
 	seen := map[string]bool{}
 	for _, u := range natsURLs(rawURL) {
-		ns, port, inCluster := missionpkg.NATSNamespaceAndPort(u)
+		ns, port, inCluster := derivedPeerNamespaceAndPort(u, peers)
 		key := fmt.Sprintf("%s/%d/%t", ns, port, inCluster)
 		if seen[key] {
 			continue
@@ -425,7 +430,7 @@ var otlpDefaultPorts = []int32{4317, 4318}
 // parseOTLPPeer derives the collector peer from an OTLP endpoint URL, the
 // same way the NATS peer is derived. It returns nil for an empty or
 // unparseable endpoint.
-func parseOTLPPeer(endpoint string) *otlpPeer {
+func parseOTLPPeer(endpoint string, peers map[string]string) *otlpPeer {
 	endpoint = strings.TrimSpace(endpoint)
 	if endpoint == "" {
 		return nil
@@ -441,15 +446,42 @@ func parseOTLPPeer(endpoint string) *otlpPeer {
 	if n, err := strconv.Atoi(u.Port()); err == nil && n > 0 && n < 65536 {
 		p.ports = []int32{int32(n)} //nolint:gosec // validated range
 	}
-	p.namespace, _, p.inCluster = missionpkg.NATSNamespaceAndPort(endpoint)
+	p.namespace, _, p.inCluster = derivedPeerNamespaceAndPort(endpoint, peers)
 	return p
+}
+
+// derivedPeerHost returns the lower-cased host of a derived peer URL (a
+// scheme is optional), without a trailing dot; "" when there is none.
+func derivedPeerHost(rawURL string) string {
+	if rawURL = peerURL(rawURL); rawURL == "" {
+		return ""
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+}
+
+// derivedPeerNamespaceAndPort is missionpkg.NATSNamespaceAndPort, with a
+// short host (<svc>.<ns> or a bare <svc>) also in-cluster when peers maps it
+// to the namespace of its existing Service.
+func derivedPeerNamespaceAndPort(rawURL string, peers map[string]string) (namespace string, port int, inCluster bool) {
+	namespace, port, inCluster = missionpkg.NATSNamespaceAndPort(peerURL(rawURL))
+	if inCluster {
+		return namespace, port, true
+	}
+	if ns, ok := peers[derivedPeerHost(rawURL)]; ok && ns != "" {
+		return ns, port, true
+	}
+	return namespace, port, false
 }
 
 // ciliumOTLPRules allows the telemetry collector: its namespace when it is a
 // cluster service, a CIDR for an IP literal, otherwise its FQDN. No endpoint,
 // no rule.
-func ciliumOTLPRules(endpoint string) []any {
-	p := parseOTLPPeer(endpoint)
+func ciliumOTLPRules(endpoint string, peers map[string]string) []any {
+	p := parseOTLPPeer(endpoint, peers)
 	if p == nil {
 		return nil
 	}
@@ -490,16 +522,20 @@ func RenderEgressNetworkPolicy(k *aiv1alpha1.Knight, allow EgressAllowlist, s mi
 	rules := []networkingv1.NetworkPolicyEgressRule{missionpkg.DNSEgressRule(s)}
 	seen := map[string]bool{}
 	for _, u := range natsURLs(k.Spec.NATS.URL) {
-		ns, port, inCluster := missionpkg.NATSNamespaceAndPort(u)
+		ns, port, inCluster := derivedPeerNamespaceAndPort(u, allow.PeerNamespaces)
 		key := fmt.Sprintf("%s/%d/%t", ns, port, inCluster)
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
-		rule, _ := missionpkg.NATSEgressRule(u, s.NATSPodLabels)
+		// Without an in-cluster peer the port is allowed to any destination.
+		rule := networkingv1.NetworkPolicyEgressRule{Ports: tcpPorts([]int32{int32(port)})} //nolint:gosec // validated range
+		if inCluster {
+			rule.To = []networkingv1.NetworkPolicyPeer{missionpkg.NATSPeer(ns, s.NATSPodLabels)}
+		}
 		rules = append(rules, rule)
 	}
-	otlp := parseOTLPPeer(allow.OTLPEndpoint)
+	otlp := parseOTLPPeer(allow.OTLPEndpoint, allow.PeerNamespaces)
 	if otlp != nil && otlp.inCluster {
 		rules = append(rules, networkingv1.NetworkPolicyEgressRule{
 			To:    []networkingv1.NetworkPolicyPeer{missionpkg.NATSPeer(otlp.namespace, nil)},
@@ -624,8 +660,11 @@ func (r *KnightReconciler) reconcileEgress(ctx context.Context, k *aiv1alpha1.Kn
 	dropped = append(dropped, mcpErrs...)
 	var err error
 	var services []EgressServicePeer
-	var missing []string
+	var missing, peerWarnings []string
 	services, missing, err = r.resolveEgressServices(ctx, k)
+	if err == nil {
+		allow.PeerNamespaces, peerWarnings, err = r.resolveDerivedPeers(ctx, k, allow.OTLPEndpoint)
+	}
 	if err == nil {
 		allow.Services = services
 		err = r.applyEgressPolicy(ctx, k, *allow)
@@ -642,8 +681,11 @@ func (r *KnightReconciler) reconcileEgress(ctx context.Context, k *aiv1alpha1.Kn
 	case r.CiliumEnabled:
 		cond.Status = metav1.ConditionTrue
 		cond.Reason = aiv1alpha1.ReasonFQDNPolicyApplied
-		if len(missing) > 0 {
+		switch {
+		case len(missing) > 0:
 			cond.Reason = aiv1alpha1.ReasonEgressServiceNotFound
+		case len(peerWarnings) > 0:
+			cond.Reason = aiv1alpha1.ReasonDerivedPeerNotInCluster
 		}
 		cond.Message = fmt.Sprintf("CiliumNetworkPolicy %s limits egress to DNS, NATS, the Kubernetes API and %d host(s)",
 			egressPolicyName(k), allow.hostCount())
@@ -666,7 +708,7 @@ func (r *KnightReconciler) reconcileEgress(ctx context.Context, k *aiv1alpha1.Kn
 	if err == nil {
 		hostWarnings := inClusterHostWarnings(allow.AllowedHosts)
 		unresolvedWarnings := hostNetworkUnresolvedWarnings(allow.Services)
-		for _, w := range slices.Concat(missing, hostWarnings, hostNetworkNotes(allow.Services), unresolvedWarnings) {
+		for _, w := range slices.Concat(missing, peerWarnings, hostWarnings, hostNetworkNotes(allow.Services), unresolvedWarnings) {
 			cond.Message += "; " + w
 		}
 		prev := meta.FindStatusCondition(k.Status.Conditions, aiv1alpha1.ConditionKnightEgressRestricted)
@@ -674,6 +716,10 @@ func (r *KnightReconciler) reconcileEgress(ctx context.Context, k *aiv1alpha1.Kn
 			for _, w := range missing {
 				// event-reasons: ServiceNotFound
 				r.Recorder.Event(k, corev1.EventTypeWarning, aiv1alpha1.ReasonEgressServiceNotFound, w)
+			}
+			for _, w := range peerWarnings {
+				// event-reasons: DerivedPeerNotInCluster
+				r.Recorder.Event(k, corev1.EventTypeWarning, aiv1alpha1.ReasonDerivedPeerNotInCluster, w)
 			}
 			for _, w := range hostWarnings {
 				// event-reasons: InClusterAllowedHost
@@ -720,6 +766,80 @@ func inClusterHostWarnings(hosts []aiv1alpha1.EgressHost) []string {
 		}
 	}
 	return out
+}
+
+// resolveDerivedPeers looks up the Services named by the short hosts of the
+// knight's derived peers (each NATS URL and the OTLP endpoint): <svc>.<ns>
+// names Service svc in namespace ns, a bare <svc> names Service svc in the
+// knight's namespace. Hosts whose Service exists are returned with its
+// namespace, so the renderers allow them as in-cluster peers; a two-label
+// host without a Service (example.com) stays external. A host that looks
+// in-cluster (a bare name, or one ending in .svc or .cluster.local) but
+// can't be allowed as an in-cluster peer is described in warnings.
+// <svc>.<ns>.svc[.cluster.local] hosts are in-cluster without a lookup.
+func (r *KnightReconciler) resolveDerivedPeers(ctx context.Context, k *aiv1alpha1.Knight, otlpEndpoint string) (
+	peers map[string]string, warnings []string, err error) {
+	type ref struct{ what, raw string }
+	refs := make([]ref, 0, 1+strings.Count(k.Spec.NATS.URL, ","))
+	refs = append(refs, ref{"OTLP endpoint", otlpEndpoint})
+	for u := range strings.SplitSeq(k.Spec.NATS.URL, ",") {
+		refs = append(refs, ref{"NATS URL", u})
+	}
+	seen := map[string]bool{}
+	for _, p := range refs {
+		host := derivedPeerHost(p.raw)
+		if host == "" || net.ParseIP(host) != nil || seen[p.what+"/"+host] {
+			continue
+		}
+		seen[p.what+"/"+host] = true
+		if _, _, inCluster := missionpkg.NATSNamespaceAndPort(peerURL(p.raw)); inCluster {
+			continue
+		}
+		labels := strings.Split(host, ".")
+		var key *types.NamespacedName
+		switch len(labels) {
+		case 1:
+			key = &types.NamespacedName{Namespace: k.Namespace, Name: labels[0]}
+		case 2:
+			key = &types.NamespacedName{Namespace: labels[1], Name: labels[0]}
+		}
+		if key != nil && key.Name != "" && key.Namespace != "" {
+			if ns, ok := peers[host]; ok && ns == key.Namespace {
+				continue
+			}
+			svc := &corev1.Service{}
+			getErr := r.Get(ctx, *key, svc)
+			switch {
+			case getErr == nil:
+				if peers == nil {
+					peers = map[string]string{}
+				}
+				peers[host] = key.Namespace
+				continue
+			case !apierrors.IsNotFound(getErr):
+				return nil, nil, fmt.Errorf("failed to get Service %s for %s host %q: %w", key, p.what, host, getErr)
+			}
+			if len(labels) == 1 {
+				warnings = append(warnings, fmt.Sprintf("%s host %q is a short in-cluster name but Service %s does not exist, "+
+					"so it is not allowed as an in-cluster peer; create the Service or use <service>.<namespace>.svc", p.what, host, key))
+			}
+			continue
+		}
+		if strings.HasSuffix(host, ".svc") || strings.HasSuffix(host, ".cluster.local") {
+			warnings = append(warnings, fmt.Sprintf("%s host %q is an in-cluster name not of the form "+
+				"<service>.<namespace>.svc[.cluster.local], so it is not allowed as an in-cluster peer", p.what, host))
+		}
+	}
+	return peers, warnings, nil
+}
+
+// peerURL adds a scheme to a derived peer URL without one, so the host parses.
+func peerURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw != "" && !strings.Contains(raw, "://") {
+		return "http://" + raw
+	}
+	return raw
 }
 
 // egressServiceRef is a Service named in spec.egress.allowedServices, with

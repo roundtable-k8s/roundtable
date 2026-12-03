@@ -1087,14 +1087,14 @@ func TestParseOTLPPeerHostForms(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			p := parseOTLPPeer(c.endpoint)
+			p := parseOTLPPeer(c.endpoint, nil)
 			require.NotNil(t, p)
 			assert.Equal(t, c.host, p.host)
 			assert.Equal(t, c.inCluster, p.inCluster)
 			assert.Equal(t, c.namespace, p.namespace)
 			assert.Equal(t, []int32{4317}, p.ports)
 
-			rules := ciliumOTLPRules(c.endpoint)
+			rules := ciliumOTLPRules(c.endpoint, nil)
 			require.Len(t, rules, 1)
 			rule := rules[0].(map[string]any)
 			require.Contains(t, rule, c.ruleKey)
@@ -1124,6 +1124,6 @@ func TestParseOTLPPeerHostForms(t *testing.T) {
 		})
 	}
 
-	assert.Nil(t, parseOTLPPeer(""))
-	assert.Nil(t, ciliumOTLPRules(""))
+	assert.Nil(t, parseOTLPPeer("", nil))
+	assert.Nil(t, ciliumOTLPRules("", nil))
 }
