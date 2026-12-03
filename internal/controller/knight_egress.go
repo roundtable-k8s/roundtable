@@ -780,11 +780,11 @@ func inClusterHostWarnings(hosts []aiv1alpha1.EgressHost) []string {
 func (r *KnightReconciler) resolveDerivedPeers(ctx context.Context, k *aiv1alpha1.Knight, otlpEndpoint string) (
 	peers map[string]string, warnings []string, err error) {
 	type ref struct{ what, raw string }
-	var refs []ref
-	for _, u := range strings.Split(k.Spec.NATS.URL, ",") {
+	refs := make([]ref, 0, 1+strings.Count(k.Spec.NATS.URL, ","))
+	refs = append(refs, ref{"OTLP endpoint", otlpEndpoint})
+	for u := range strings.SplitSeq(k.Spec.NATS.URL, ",") {
 		refs = append(refs, ref{"NATS URL", u})
 	}
-	refs = append(refs, ref{"OTLP endpoint", otlpEndpoint})
 	seen := map[string]bool{}
 	for _, p := range refs {
 		host := derivedPeerHost(p.raw)
