@@ -1,11 +1,10 @@
-# Observability standard: backend scores and shortlist
+# Observability standard: backend scores and decision
 
-Status: desk evaluation, input to the live trial. Issue: #709, first slice of #385.
+Status: decided (see [Decision](#decision)); the scores below are the desk evaluation behind it. Issue: #709, first slice of #385.
 
 This doc scores the candidate backends listed in #385 against the criteria
-listed in #385, and ends with a shortlist of at most two for the live trial. It
-does not pick a backend (decision 17 keeps the pick parked), does not set
-retention or access rules, and adds no criteria beyond those in #385 plus
+listed in #385, and ends with the decision the owner made from them. It does
+not set retention or access rules, and adds no criteria beyond those in #385 plus
 principle 9 ([principles](../principles.md), "Don't rebuild the wheel"), which
 #385 names as the tie-breaker.
 
@@ -93,40 +92,42 @@ None of the six is shown here to beat a listed candidate, and none is shown
 not to; the shortlist below is unchanged, and the Phoenix licence question is
 where OpenLIT, Opik and Laminar would come in.
 
-## Shortlist for the live trial
+## Decision
 
-At most two, chosen from the scores and the tie-breakers in #385 (principle 9,
-content stays on and redacted, one trace per chain run or mission must read
-well).
+Owner decisions on #385 (2026-12-02) and #1188 (2026-12-03):
 
-### 1. Grafana Tempo (general store, read in the existing Grafana)
+- **Phoenix is out.** Arize Phoenix is under Elastic License 2.0, which is not
+  an OSI open-source licence. Langfuse was already excluded by its paid-gated
+  retention and project roles.
+- **VictoriaTraces is the trace store**, read in the existing Grafana through
+  its Jaeger and Tempo (TraceQL) APIs. Suggested retention: 14 days.
+- **VictoriaLogs holds log events.** Claude Code puts a knight's prompt and
+  replies in OTLP log events (`user_prompt`, `assistant_response`), not on
+  spans, joined to the trace by `trace_id`. claude-knight does not copy them
+  onto spans. pi-knight puts them on its own `chat` spans and is unchanged.
+- **Prometheus keeps metrics**, unchanged.
+- Tempo and Jaeger remain documented alternatives
+  ([observability](../observability.md)); the Tempo trial below stays as the
+  evidence for Tempo.
 
-Why: reuses Grafana, Prometheus, Alertmanager and the collector the cluster
-already has (principle 9); AGPL-3.0 (Apache-2.0 for manifests), no paid tier found in the Tempo docs; mature release
-line (v3.1.1); stores every span of the chain, the NATS hop and the knight.
-Where it falls short: no LLM-specific view, so prompts read as raw attributes.
+Setup and the Grafana links between the two stores are in
+[observability](../observability.md#victoriatraces-and-victorialogs-the-standard)
+and [`examples/observability/victoria/`](../../examples/observability/victoria/README.md).
 
-VictoriaTraces is the closest runner-up and scores higher on footprint, but it is a v0.x line whose README warns that on-disk structures and
-APIs may change without backward compatibility, and it has no LLM view either.
-It is left out to stay at two; the trial question on Tempo's footprint is the
-one that could bring it back.
+### Accepted costs
 
-Questions only a live trial can answer:
+- **v0.x storage format.** VictoriaTraces is pre-1.0 (v0.13.0 verified), so its
+  on-disk format and APIs may change between releases; pin the version and read
+  its release notes before upgrading.
+- **No LLM-specific view.** There is no prompt viewer or computed per-trace
+  cost like Phoenix's; prompts are read as log events and cost from
+  `roundtable.cost.usd` and the metrics. Two stores means two access and
+  retention models, and both can hold redacted prompt text.
+- **Scoped TraceQL.** On VictoriaTraces 0.13 attribute scopes must be written
+  out (`resource.roundtable.table`); unscoped `.roundtable.table` returns
+  nothing.
 
-- What do Tempo's memory, CPU and storage look like at rest and after the
-  sample load, and does a small install need Kafka (the config reference
-  mentions a Kafka-fed block-builder)?
-- Can a chain run with two steps, a mission and an "ask" be followed end to end
-  in Grafana, and is prompt text with the 16 KiB content cap readable there?
-- Does Tempo accept a trace that stays open for the length of a long chain run,
-  and are there duration or size limits that split it?
-- Does filtering and grouping by `roundtable.table` work in TraceQL and in the
-  dashboards, and is a tenant per table worth the extra pipelines?
-- Can per-tenant retention be set, and does the metrics-generator add anything
-  the `roundtable_*` metrics lack?
-- How does it cope with `gen_ai.system` to `gen_ai.provider.name` in queries?
-
-#### Trial results: Tempo
+## Trial results: Tempo (documented alternative)
 
 Trial: `make e2e TIER=trial` (`test/e2e/trial_tempo_test.go`, CI job
 `e2e-trial`). Tempo `grafana/tempo:3.1.1`, monolithic mode (`-target=all`),
@@ -150,41 +151,6 @@ one `::notice title=Tempo trial` annotation.
 | A trace open for the length of a long chain run; duration or size limits | Open. | The stub run takes seconds. |
 | Per-tenant retention; does the metrics-generator add anything | Open. | Not exercised (generator off, single tenant). |
 | `gen_ai.system` to `gen_ai.provider.name` in queries | Open. | Not exercised. |
-
-### 2. Arize Phoenix (LLM viewer, fed from the same collector)
-
-Why: the only candidate documented to render `gen_ai.*` spans as LLM calls
-without a vendor SDK, with computed cost; one container; free retention and
-roles. Prefer it over Langfuse because Langfuse's retention and project roles
-are paid features and its footprint is the largest of the five.
-
-Open licence point, which is a question for the owner and not for the trial:
-Phoenix is under Elastic License 2.0, not an OSI open-source licence. If
-criterion 4 is read strictly as "OSI open source", Phoenix drops out and
-Langfuse is excluded by its paid-gated features; then the shortlist would be
-Tempo and VictoriaTraces with no LLM viewer.
-
-Questions only a live trial can answer:
-
-- Do our spans convert? Our conventions emit `gen_ai.provider.name` and
-  `gen_ai.output.messages`; the conversion table names `gen_ai.system` and
-  `gen_ai.output.message`.
-- Do the non-LLM spans (chain run root, NATS hop, task) show in the trace view
-  at all, or only the LLM ones?
-- Is the cost it computes equal to `roundtable.cost.usd` for the same span,
-  especially for claude-knight's native `claude_code.*` spans?
-- Can it group by `roundtable.table`, and with one instance per table out of
-  scope, is a single instance with a table filter acceptable for access?
-- Memory, CPU and storage with SQLite and with Postgres after the sample load.
-
-### Both?
-
-#385 asks whether "both" is worth the extra moving parts. The trial should
-feed one collector to both with the same sample spans and answer: does the LLM
-viewer show something Grafana cannot (prompt view, cost per trace), and is that
-worth running a second store with a second access and retention model? The
-collector can strip content attributes per pipeline, so content could go to
-only one of them.
 
 ## Links
 

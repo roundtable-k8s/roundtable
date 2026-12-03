@@ -5,11 +5,28 @@ backend. Names (services, spans, attributes, metrics) come from the
 [telemetry conventions ADR](design/telemetry-conventions.md) (#154); this page
 explains how to use them.
 
-**Backend status.** The standard stack (trace store, access control,
-retention) is still being chosen in #385. Until then Round Table is
-collector-first: every component sends OTLP to an OpenTelemetry Collector, and
-you choose where the collector exports. The examples below cover Tempo, Jaeger
-and an OTLP SaaS endpoint.
+**The standard** (decided in #385): **VictoriaTraces for traces, VictoriaLogs
+for log events, Prometheus for metrics**, read in Grafana. Every component sends
+OTLP to an OpenTelemetry Collector and you choose where the collector exports;
+the [Victoria recipe](#victoriatraces-and-victorialogs-the-standard) is the
+tested path, and Tempo, Jaeger and an OTLP SaaS endpoint stay documented
+alternatives. Choice and accepted costs:
+[observability standard](design/observability-standard.md).
+
+### Where each kind of content lands
+
+| Content | claude-knight | pi-knight |
+| --- | --- | --- |
+| Model requests, tool calls, commands and their output | spans (`claude_code.llm_request`, `claude_code.tool` with its `tool.output` event, `claude_code.tool.execution`) | spans (`chat`, `execute_tool`) |
+| The prompt the knight was given and each reply | **log events** `user_prompt` (field `prompt`) and `assistant_response`, plus `tool_result`, `tool_decision`, `api_request` | `chat` spans |
+| Join between them | every log event carries the task's `trace_id` and `span_id` | n/a |
+
+Claude Code puts prompts and replies in log events, not on spans, and
+claude-knight does not copy them onto spans. So for a Claude knight the traces
+store alone does not hold the prompt: the collector's `logs` pipeline needs an
+exporter. The chart's default `logs: [debug]` keeps nothing, and `helm install`
+prints a warning when telemetry and `captureContent` are on and the logs
+pipeline has no exporter other than `debug`.
 
 ## Architecture
 
@@ -204,6 +221,41 @@ fields inherit the chart values. OTLP auth headers are not modelled.
 All examples enable the chart collector and replace its default `debug`
 exporter. Helm merges maps, so remove `debug` with `null`.
 
+Only the Victoria example keeps Claude knights' prompts and replies. In the
+Jaeger, Tempo and SaaS examples `logs: []` drops every log event, so Claude
+Code's `user_prompt` and `assistant_response` are not stored (spans, including
+tool output, still are). Add a logs exporter to those pipelines if you want
+them; pi-knight is unaffected because its content is on spans.
+
+### VictoriaTraces and VictoriaLogs (the standard)
+
+Tested recipe: [`examples/observability/victoria/`](../examples/observability/victoria/README.md).
+Verified with VictoriaTraces v0.13.0 (chart `victoria-traces-single` 0.1.13) and
+VictoriaLogs (chart `victoria-logs-single` 0.13.x).
+
+```yaml
+telemetry:
+  enabled: true
+  collector:
+    enabled: true
+    exporters:
+      debug: null
+      otlphttp/victoriatraces:
+        traces_endpoint: http://victoria-traces.observability.svc.cluster.local:10428/insert/opentelemetry/v1/traces
+      otlphttp/victorialogs:
+        logs_endpoint: http://victoria-logs.observability.svc.cluster.local:9428/insert/opentelemetry/v1/logs
+        headers:
+          # Without it every resource attribute, pod name included, becomes a stream field.
+          VL-Stream-Fields: service.name,roundtable.table,roundtable.knight
+    pipelines:
+      traces: [otlphttp/victoriatraces]
+      metrics: []
+      logs: [otlphttp/victorialogs]
+```
+
+The logs pipeline gets the same `memory_limiter`, `redaction` and `batch`
+processors as traces. Adjust the Service names to your install.
+
 ### Jaeger (try it out)
 
 A ready-made, tested example lives in
@@ -223,7 +275,7 @@ telemetry:
     pipelines:
       traces: [otlp/jaeger]
       metrics: []
-      logs: []
+      logs: []                         # drops Claude knights' prompts and replies, see above
 ```
 
 Jaeger there keeps traces in memory with no authentication; it is not for
@@ -246,7 +298,7 @@ telemetry:
     pipelines:
       traces: [otlp/tempo]
       metrics: []
-      logs: []
+      logs: []                         # drops Claude knights' prompts and replies, see above
 ```
 
 Adjust the Tempo Service name to your install.
@@ -269,7 +321,7 @@ telemetry:
     pipelines:
       traces: [otlphttp/saas]
       metrics: []
-      logs: []
+      logs: []                         # drops Claude knights' prompts and replies, see above
 ```
 
 The collector config is rendered into a ConfigMap, and the chart does not
@@ -283,9 +335,61 @@ Metrics can also go through the collector (add an exporter to
 `pipelines.metrics`), but the shipped dashboards and alerts read the
 Prometheus metrics scraped from the pods (see below).
 
+## Grafana with VictoriaTraces and VictoriaLogs
+
+Four datasource settings link the two stores both ways.
+
+1. **Jaeger datasource** at `http://<victoria-traces>:10428/select/jaeger`. The
+   dashboard's `telemetry.traceUrlTemplate` opens Explore on it.
+2. **Tempo datasource** at `http://<victoria-traces>:10428/select/tempo`, for
+   TraceQL.
+3. **Trace to logs**, on both trace datasources, `jsonData.tracesToLogsV2`:
+   ```yaml
+   datasourceUid: <victorialogs datasource uid>
+   customQuery: true
+   query: 'trace_id:="${__trace.traceId}"'
+   spanStartTimeShift: "-1h"
+   spanEndTimeShift: "1h"
+   ```
+   Query by trace, not span, with a wide window: `user_prompt` is logged at
+   the start of the task, before most spans.
+4. **Logs to trace**, on the VictoriaLogs datasource
+   (`victoriametrics-logs-datasource`), `jsonData.derivedFields`:
+   ```yaml
+   - name: trace_id
+     matcherType: label
+     matcherRegex: trace_id
+     url: '${__value.raw}'
+     datasourceUid: <jaeger datasource uid>
+   ```
+
+**Write the attribute scope in TraceQL on VictoriaTraces.** On v0.13,
+`{ resource.roundtable.table = "cluster" }` works; the unscoped
+`{ .roundtable.table = "cluster" }` returns nothing.
+
+Example TraceQL (Tempo datasource):
+
+```
+{ resource.roundtable.table = "cluster" }
+{ resource.roundtable.table = "cluster" && name = "claude_code.tool" }
+```
+
+Example LogsQL (VictoriaLogs datasource):
+
+```
+# what a knight was asked, and what it answered, in one trace
+trace_id:="<trace id>" (event.name:=user_prompt OR event.name:=assistant_response)
+
+# recent prompts for one table
+roundtable.table:="cluster" event.name:=user_prompt | sort by (_time) desc | limit 20
+```
+
+Field names follow what Claude Code and the collector send; check them in the
+VictoriaLogs field list if a query returns nothing.
+
 ## Example TraceQL queries
 
-For Tempo. Unscoped `.roundtable.table` matches both the span and the
+For Tempo. On VictoriaTraces write the scope out (see above). Unscoped `.roundtable.table` matches both the span and the
 resource attribute.
 
 Which step was slow, in a chain run:
@@ -545,13 +649,19 @@ results go on `execute_tool` spans. Each content attribute is capped (16 KiB by
 default); cut values get `roundtable.content.truncated=true`. Activity previews
 on the dashboard follow the same switch.
 
+**Claude knights keep prompts in the logs store.** Claude Code's `user_prompt`
+and `assistant_response` log events carry the prompt and replies, so they are
+stored in VictoriaLogs (or whichever logs backend you set) as well as in the
+trace store. Its access control and retention apply to them too.
+
 **Redaction happens twice.**
 
 1. In-process: the knights pass every value through the shared `redactSecrets`
    pattern list before setting it.
 2. In the collector: the chart collector's `redaction` processor
    (`telemetry.collector.redaction`) masks the same patterns for every source,
-   including Claude Code's native spans, which cannot be redacted in-process.
+   including Claude Code's native spans and log events, which cannot be
+   redacted in-process. The logs pipeline runs the same `redaction` processor.
    Add your own patterns to `blockedValues` (setting it replaces the default
    list, so copy the defaults in). If you run your own collector instead, add
    an equivalent `redaction` processor to it.
@@ -567,7 +677,7 @@ names, durations, token counts, model and cost:
   `ACTIVITY_CONTENT=none` for that table's knights)
 - one knight: `ROUNDTABLE_TELEMETRY_CAPTURE_CONTENT=false` in its `spec.env`
 
-**Access and retention** are not decided yet: they come with the standard
-stack in #385. Until then they are whatever your backend enforces. Traces can
-contain (redacted) prompt text, so restrict who can read the trace store and
-set a retention period that matches your data policy.
+**Access and retention** are whatever your backends enforce; Round Table
+does not set them. Both the trace store and the logs store can contain
+(redacted) prompt text, so restrict who can read each and set a retention
+period that matches your data policy (14 days was suggested in #385).
