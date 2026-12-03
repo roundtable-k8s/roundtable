@@ -119,14 +119,25 @@ matches it. One shared `allowedPorts` list would also open every in-cluster port
 to every allowed host. The operator warns about such entries: an `allowedHosts`
 entry ending in `.svc` or `.cluster.local` adds a note to the `EgressRestricted`
 message and a Warning event (`InClusterAllowedHost`). The check is on the
-suffix, so a short in-cluster name (`svc.ns` or a bare `svc`) is not recognised
-as in-cluster: it is not warned about, not derived as a Service from an MCP URL,
-and, as the OTLP endpoint or NATS URL, is treated as an external host: it gets a
-`toFQDNs` rule, which cannot match the DNS query the pod sends (the resolver
-expands a short name with the search domains, so the query is for
-`<name>.<ns>.svc.cluster.local`). Use the full
-`<service>.<namespace>.svc[.cluster.local]` form for `allowedHosts`, the OTLP
-endpoint and the NATS URL.
+suffix, so a short in-cluster name (`svc.ns` or a bare `svc`) under
+`allowedHosts` is not recognised as in-cluster: it is not warned about and not
+derived as a Service from an MCP URL. Use the full
+`<service>.<namespace>.svc[.cluster.local]` form there.
+
+The OTLP endpoint and the NATS URL also accept a short name: `svc.ns` names
+Service `svc` in namespace `ns`, and a bare `svc` names Service `svc` in the
+knight's namespace. When that Service exists, the peer gets the same in-cluster
+rule (its namespace on the peer's port) as the full form; a two-label host
+without a Service (`example.com`) stays external. A host that looks in-cluster
+but can't be allowed as an in-cluster peer (a bare name whose Service does not
+exist, or a `.svc` / `.cluster.local` name not in the full form) is treated as
+an external host: under Cilium it gets a `toFQDNs` rule (OTLP) or its port open
+to any destination (NATS), and a `toFQDNs` rule can't match the DNS query the
+pod sends (the resolver expands a short name with the search domains). The
+operator says so in the `EgressRestricted` message, with reason
+`DerivedPeerNotInCluster` under Cilium, and a Warning event
+(`DerivedPeerNotInCluster`). A Service created later is picked up on the
+knight's next reconcile.
 
 Use `allowedServices` instead:
 
@@ -229,7 +240,7 @@ spec:
 
 | Cluster | Result | `EgressRestricted` condition |
 | --- | --- | --- |
-| `cilium.io/v2` `CiliumNetworkPolicy` is served | Hostname allowlist enforced with `toFQDNs` | `True`, reason `FQDNPolicyApplied` (`ServiceNotFound` when an allowed Service is missing or has no selector) |
+| `cilium.io/v2` `CiliumNetworkPolicy` is served | Hostname allowlist enforced with `toFQDNs` | `True`, reason `FQDNPolicyApplied` (`ServiceNotFound` when an allowed Service is missing or has no selector, `DerivedPeerNotInCluster` when the NATS URL or OTLP endpoint can't be allowed as an in-cluster peer) |
 | Not served | A plain `NetworkPolicy` allows DNS, NATS, an in-cluster collector's namespace and, to **any** destination, the Kubernetes API ports (443, 6443), an external collector's port, the baseline hosts' ports and the allowed **ports**; hostnames cannot be enforced. Allowed Services are enforced by namespace and pod selector on their ports | `False`, reason `FQDNPolicyUnavailable` |
 | Applying the policy failed | See the condition message | `False`, reason `EgressPolicyFailed` |
 
