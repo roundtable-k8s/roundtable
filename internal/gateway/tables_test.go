@@ -155,7 +155,7 @@ const deskToken = "desk-token-0123456789"
 // home, chains home-chain and mixed-chain, mission home-m) and "dev" (knight
 // operator, chain dev-chain, mission dev-m). mixed-chain has no
 // roundTableRef, only steps on personal; split-chain has steps on both.
-func newTableService(t *testing.T) (*Service, client.Client) {
+func newTableService(t *testing.T) *Service {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	_ = aiv1alpha1.AddToScheme(scheme)
@@ -188,7 +188,7 @@ func newTableService(t *testing.T) (*Service, client.Client) {
 	}}
 	svc := NewService(&Resolver{Client: k8s}, bus, Options{Namespace: testNS, MaxTimeout: time.Minute}, logr.Discard())
 	svc.Runs, svc.Missions, svc.Knights, svc.Schedules = k8s, k8s, k8s, k8s
-	return svc, k8s
+	return svc
 }
 
 func deskCtx() context.Context {
@@ -199,7 +199,7 @@ func deskCtx() context.Context {
 var errAdmitted = errors.New("admitted")
 
 func TestTableGrantsMatrix(t *testing.T) {
-	svc, _ := newTableService(t)
+	svc := newTableService(t)
 	desk := deskCtx()
 	open := WithCaller(context.Background(), Caller{Kind: CallerToken, Name: "admin"})
 	admit := InvokeRequest{Task: "hi", Admit: func() error { return errAdmitted }}
@@ -316,7 +316,7 @@ func TestTableGrantsMatrix(t *testing.T) {
 }
 
 func TestTableGrantsLists(t *testing.T) {
-	svc, _ := newTableService(t)
+	svc := newTableService(t)
 	desk := deskCtx()
 	open := context.Background()
 
@@ -325,7 +325,7 @@ func TestTableGrantsLists(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var out []string
+		out := make([]string, 0, len(ks))
 		for _, k := range ks {
 			out = append(out, k.Name)
 		}
@@ -336,7 +336,7 @@ func TestTableGrantsLists(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var out []string
+		out := make([]string, 0, len(recs))
 		for _, r := range recs {
 			out = append(out, r.TaskID)
 		}
@@ -348,7 +348,7 @@ func TestTableGrantsLists(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var out []string
+		out := make([]string, 0, len(cs))
 		for _, c := range cs {
 			out = append(out, c.Name)
 		}
@@ -359,7 +359,7 @@ func TestTableGrantsLists(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var out []string
+		out := make([]string, 0, len(rs))
 		for _, r := range rs {
 			out = append(out, r.Run)
 		}
@@ -371,7 +371,7 @@ func TestTableGrantsLists(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var out []string
+		out := make([]string, 0, len(ms))
 		for _, m := range ms {
 			out = append(out, m.Name)
 		}
@@ -406,7 +406,7 @@ func TestTableGrantsLists(t *testing.T) {
 }
 
 func TestTableGrantsNamespacedGrant(t *testing.T) {
-	svc, _ := newTableService(t)
+	svc := newTableService(t)
 	for grant, want := range map[string]bool{
 		testNS + "/personal": true,
 		"personal":           true,
@@ -421,7 +421,7 @@ func TestTableGrantsNamespacedGrant(t *testing.T) {
 }
 
 func TestTableGrantsMCP(t *testing.T) {
-	svc, _ := newTableService(t)
+	svc := newTableService(t)
 	auth, err := NewTokenAuth(writeTokenFile(t, "desk "+deskToken+" tables=personal\n"), time.Minute)
 	if err != nil {
 		t.Fatal(err)
