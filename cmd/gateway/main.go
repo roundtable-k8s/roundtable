@@ -31,7 +31,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/go-logr/logr"
 	"github.com/nats-io/nats.go"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.opentelemetry.io/otel"
@@ -313,7 +312,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	if clientSecrets {
-		if err := watchClientSecrets(ctx, restCfg, scheme, auth, namespace, splitList(allowed), log); err != nil {
+		if err := watchClientSecrets(ctx, restCfg, scheme, auth, namespace, splitList(allowed)); err != nil {
 			log.Error(err, "Unable to watch gateway client Secrets")
 			os.Exit(1)
 		}
@@ -363,7 +362,7 @@ func main() {
 // labelled Secrets in the gateway's namespace and the allowed ones (every
 // namespace with "*"), and reports malformed Secrets as Events on them.
 func watchClientSecrets(ctx context.Context, cfg *rest.Config, scheme *runtime.Scheme, auth *gateway.TokenAuth,
-	namespace string, allowed []string, log logr.Logger) error {
+	namespace string, allowed []string) error {
 	cs, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		return err
@@ -375,7 +374,7 @@ func watchClientSecrets(ctx context.Context, cfg *rest.Config, scheme *runtime.S
 		bc.Shutdown()
 	}()
 	rec := bc.NewRecorder(scheme, corev1.EventSource{Component: gatewayServiceName})
-	clients := gateway.NewClientSecrets(rec, log.WithName("clients"))
+	clients := gateway.NewClientSecrets(rec, ctrl.Log.WithName("gateway").WithName("clients"))
 	auth.UseClientSecrets(clients)
 	namespaces := []string{namespace}
 	if slices.Contains(allowed, "*") {
