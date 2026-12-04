@@ -552,9 +552,11 @@ var _ = Describe("Chain forEach fan-out", func() {
 		Expect(impl.FanOut.ItemPhases).To(Equal("P"))
 		Expect(impl.FanOut.Items[0].Retries).To(BeEquivalentTo(1))
 
-		time.Sleep(1100 * time.Millisecond) // backoff
-		reconcileN(1)
-		Expect(tasksFor("impl")).To(HaveLen(2))
+		// The retry is dispatched once the one-second backoff has passed.
+		Eventually(func() []natspkg.TaskPayload {
+			reconcileN(1)
+			return tasksFor("impl")
+		}, 5*time.Second, 100*time.Millisecond).Should(HaveLen(2))
 		finish(tasksFor("impl")[1], "fine", "")
 		reconcileN(1)
 		Expect(get().Status.Phase).To(Equal(aiv1alpha1.ChainPhaseSucceeded))
