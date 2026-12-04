@@ -353,6 +353,13 @@ dashboard:
     className: ""
     host: ""
     annotations: {}
+  # Gateway API HTTPRoute for the dashboard, as an alternative to ingress.
+  httpRoute:
+    enabled: false
+    parentRefs: []
+    hostnames: []
+    annotations: {}
+    labels: {}
   env:
     NATS_URL: "nats://nats.database.svc:4222"
     NAMESPACE: "roundtable"
@@ -484,6 +491,35 @@ gateway:
     enabled: true
     from:
       - podSelector: {}
+  # Expose the gateway to LAN clients through a Gateway API HTTPRoute (LAN
+  # only, not internet exposure). Needs the gateway.networking.k8s.io CRDs and
+  # an existing Gateway named in parentRefs. See docs/gateway.md.
+  httpRoute:
+    enabled: false
+    # Gateways the route attaches to, e.g.
+    #   - name: internal
+    #     namespace: network
+    parentRefs: []
+    hostnames: []
+    # One PathPrefix match per entry. Add "/v1" only if you want the REST API
+    # on the LAN too.
+    paths:
+      - /mcp
+    timeouts:
+      # invoke_knight and run_chain hold the request open while they wait.
+      request: 300s
+    annotations: {}
+    labels: {}
+    # NetworkPolicyPeers for the Gateway's proxy pods, appended to
+    # gateway.networkPolicy.from only when the route is enabled. Envoy Gateway:
+    #   - namespaceSelector:
+    #       matchLabels:
+    #         kubernetes.io/metadata.name: network
+    #     podSelector:
+    #       matchLabels:
+    #         app.kubernetes.io/name: envoy
+    #         app.kubernetes.io/managed-by: envoy-gateway
+    networkPolicyFrom: []
   resources:
     requests:
       cpu: 20m

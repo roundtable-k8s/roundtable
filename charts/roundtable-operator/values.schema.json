@@ -507,6 +507,16 @@
         "resources": {
           "type": "object"
         },
+"httpRoute": {
+          "type": "object",
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "parentRefs": {"type": "array"},
+            "hostnames": {"type": "array"},
+            "annotations": {"type": "object"},
+            "labels": {"type": "object"}
+          }
+        },
         "ingress": {
           "type": "object",
           "properties": {
@@ -560,6 +570,19 @@
     "gateway": {
       "type": "object",
       "properties": {
+        "httpRoute": {
+          "type": "object",
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "parentRefs": {"type": "array"},
+            "hostnames": {"type": "array"},
+            "paths": {"type": "array", "items": {"type": "string"}},
+            "timeouts": {"type": "object"},
+            "annotations": {"type": "object"},
+            "labels": {"type": "object"},
+            "networkPolicyFrom": {"type": "array"}
+          }
+        },
         "enabled": {
           "type": "boolean"
         },

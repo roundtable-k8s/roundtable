@@ -34,6 +34,52 @@ The shell examples on this page set the name once and use `$FULLNAME` (a bare
 FULLNAME=roundtable-roundtable-operator   # your <fullname>, see above
 ```
 
+## Reaching the gateway from your LAN
+
+`gateway.httpRoute` renders a Gateway API `HTTPRoute` that exposes `/mcp` to
+clients on your LAN through a Gateway you already run. It is off by default and
+renders nothing until enabled. This is **not internet exposure**: do not attach
+it to a Gateway that is reachable from the internet. For that, see #238 / #236
+(Cloudflare Access, the connector profile).
+
+```yaml
+gateway:
+  httpRoute:
+    enabled: true
+    parentRefs:
+      - name: internal
+        namespace: network
+    hostnames: [roundtable.lan]
+    # paths: ["/mcp"]        # default; "/v1" is exposed only if you list it
+    # timeouts.request: 300s # default; invoke_knight and run_chain wait
+    # The Gateway's proxy pods must pass gateway.networkPolicy (Envoy Gateway):
+    networkPolicyFrom:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: network
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: envoy
+            app.kubernetes.io/managed-by: envoy-gateway
+```
+
+`networkPolicyFrom` is appended to `gateway.networkPolicy.from` only while the
+route is enabled. The route's request timeout defaults to 300 s because
+`invoke_knight` and `run_chain` hold the request open; raise it if you wait
+longer.
+
+Scope LAN clients with a token that carries a `tables=` line (see
+[Limiting a token to RoundTables](#limiting-a-token-to-roundtables)), then add
+the server:
+
+```bash
+claude mcp add --transport http roundtable http://roundtable.lan/mcp \
+  --header "Authorization: Bearer $TOKEN"
+```
+
+`dashboard.httpRoute` does the same for the dashboard, next to
+`dashboard.ingress`.
+
 ## Design
 
 - **A separate Deployment, built from the operator image.** The gateway is
