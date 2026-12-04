@@ -75,6 +75,13 @@ jobs:
       - name: Build
         run: go build -o bin/manager cmd/main.go
 
+      # Some unit packages (internal/gateway's TestSnapshotPolicy) also start envtest.
+      - name: Setup envtest
+        run: |
+          make setup-envtest
+          ENVTEST_ASSETS=$(make -s print-envtest-assets)
+          echo "KUBEBUILDER_ASSETS=${ENVTEST_ASSETS}" >> "$GITHUB_ENV"
+
       # TestSnapshotPolicy renders the chart with helm and fails in CI without it.
       - uses: azure/setup-helm@v5
 
