@@ -433,7 +433,7 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
       annotations:
-        checksum/values: {{ toJson $gw | sha256sum | trunc 16 }}
+        checksum/values: {{ toJson (omit $gw "httpRoute") | sha256sum | trunc 16 }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -580,7 +580,13 @@ spec:
     - ports:
         - port: http
           protocol: TCP
-      {{- with $gw.networkPolicy.from }}
+      {{- $httpRoute := $gw.httpRoute | default dict }}
+      {{- $from := $gw.networkPolicy.from | default list }}
+      {{- if $httpRoute.enabled }}
+      {{- /* Peers for the Gateway's proxy pods; only when the route is on. */}}
+      {{- $from = concat $from ($httpRoute.networkPolicyFrom | default list) }}
+      {{- end }}
+      {{- with $from }}
       from:
         {{- toYaml . | nindent 8 }}
       {{- end }}

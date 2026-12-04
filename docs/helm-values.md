@@ -230,6 +230,9 @@ See [dashboard.md](dashboard.md) for the pages, access and authentication.
 | `dashboard.ingress.className` | string | `""` | Ingress class name |
 | `dashboard.ingress.host` | string | `""` | Dashboard hostname |
 | `dashboard.ingress.annotations` | map | `{}` | Ingress annotations |
+| `dashboard.httpRoute.enabled` | bool | `false` | Render a Gateway API HTTPRoute for the dashboard (`/`), alongside or instead of `ingress` |
+| `dashboard.httpRoute.parentRefs` / `.hostnames` | list | `[]` | Gateways to attach to and hostnames to match |
+| `dashboard.httpRoute.annotations` / `.labels` | map | `{}` | Extra metadata on the HTTPRoute |
 | `dashboard.env.NATS_URL` | string | `nats://nats.database.svc:4222` | NATS server URL |
 | `dashboard.env.NAMESPACE` | string | `roundtable` | Namespace to watch |
 | `dashboard.env.FLEET_PREFIX` | string | `fleet-a` | NATS subject prefix of the fleet the dashboard shows |
@@ -279,6 +282,12 @@ Note: `helm template` has no cluster to `lookup`, so it renders a fresh random t
 | `gateway.serviceAccountAuth.reviewBurst` | int | `100` | TokenReviews each gateway replica may send at once (0 = default; the limit cannot be turned off) |
 | `gateway.service.type` / `.port` | string / int | `ClusterIP` / `80` | Service |
 | `gateway.networkPolicy.enabled` | bool | `true` | Restrict ingress to the gateway |
+| `gateway.httpRoute.enabled` | bool | `false` | Render a Gateway API HTTPRoute exposing the gateway to LAN clients. Not internet exposure (see [gateway.md](gateway.md#reaching-the-gateway-from-your-lan)). |
+| `gateway.httpRoute.parentRefs` / `.hostnames` | list | `[]` | Gateways to attach to and hostnames to match |
+| `gateway.httpRoute.paths` | list | `["/mcp"]` | One `PathPrefix` match per entry; `/v1` is exposed only if listed |
+| `gateway.httpRoute.timeouts.request` | string | `300s` | Route request timeout; `invoke_knight` and `run_chain` hold the request open |
+| `gateway.httpRoute.annotations` / `.labels` | map | `{}` | Extra metadata on the HTTPRoute |
+| `gateway.httpRoute.networkPolicyFrom` | list | `[]` | NetworkPolicyPeers for the Gateway's proxy pods, appended to `gateway.networkPolicy.from` only when the route is enabled |
 | `gateway.networkPolicy.from` | list | `[{podSelector: {}}]` | NetworkPolicyPeers allowed in (default: release namespace). An empty list allows any source. |
 | `gateway.resources` | object | 20m/32Mi req, 128Mi limit | Resources |
 | `gateway.extraArgs` | list | `[]` | Extra gateway flags |

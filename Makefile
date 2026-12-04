@@ -231,6 +231,7 @@ helm-check: helm ## Lint the Helm chart (also with values-minimal.yaml and the v
 	HELM="$(HELM)" scripts/check-helm-test.sh
 	HELM="$(HELM)" scripts/check-image-tag.sh
 	HELM="$(HELM)" scripts/check-networkpolicy.sh
+	HELM="$(HELM)" scripts/check-httproute.sh
 	HELM="$(HELM)" scripts/check-metrics.sh
 	HELM="$(HELM)" scripts/check-trigger-scheduling.sh
 	HELM="$(HELM)" scripts/check-prometheusrule.sh
