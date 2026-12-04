@@ -226,6 +226,9 @@ var _ = Describe("Trigger controller", func() {
 
 	AfterEach(func() {
 		r.init()
+		// Shutting the server down first ends the consumer loops' pending
+		// Fetch at once instead of after its 5s max wait.
+		srv.Shutdown()
 		r.consumers.stopAll()
 		triggers := &aiv1alpha1.TriggerList{}
 		Expect(k8sClient.List(ctx, triggers, client.InNamespace(ns))).To(Succeed())

@@ -390,6 +390,9 @@ var _ = Describe("Trigger GitHub source", func() {
 
 	AfterEach(func() {
 		r.init()
+		// Shutting the server down first ends the consumer loops' pending
+		// Fetch at once instead of after its 5s max wait.
+		srv.Shutdown()
 		r.pollers.stopAll()
 		r.consumers.stopAll()
 		triggers := &aiv1alpha1.TriggerList{}

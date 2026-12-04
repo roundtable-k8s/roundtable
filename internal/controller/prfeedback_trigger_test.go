@@ -234,6 +234,9 @@ var _ = Describe("PR feedback trigger engine", func() {
 
 	AfterEach(func() {
 		triggers.init()
+		// Shutting the server down first ends the consumer loops' pending
+		// Fetch at once instead of after its 5s max wait.
+		natsSrv.Shutdown()
 		triggers.pollers.stopAll()
 		triggers.consumers.stopAll()
 		l := &aiv1alpha1.TriggerList{}
