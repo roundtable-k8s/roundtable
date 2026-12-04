@@ -1912,14 +1912,14 @@ var _ = Describe("Mission Controller - Generated Chains", func() {
 			}
 
 			// Reconcile a few times to create the mission-scoped chain
-			for range 10 {
+			generatedChainName := fmt.Sprintf("mission-%s-test-chain-template", missionName)
+			Eventually(func(g Gomega) {
 				_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: missionNN})
-				Expect(err).NotTo(HaveOccurred())
-				time.Sleep(100 * time.Millisecond)
-			}
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(k8sClient.Get(ctx, types.NamespacedName{Name: generatedChainName, Namespace: namespace}, &aiv1alpha1.Chain{})).To(Succeed())
+			}, 30*time.Second, 100*time.Millisecond).Should(Succeed())
 
 			By("Verifying the generated chain has roundTableRef")
-			generatedChainName := fmt.Sprintf("mission-%s-test-chain-template", missionName)
 			generatedChain := &aiv1alpha1.Chain{}
 
 			Eventually(func() error {

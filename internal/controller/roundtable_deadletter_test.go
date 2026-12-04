@@ -39,6 +39,7 @@ import (
 // ensureStreams creates the tasks, results, advisories and dead-letter
 // streams and starts the table's dead-letter watcher (#396).
 func TestEnsureStreamsCreatesDeadLetterStreams(t *testing.T) {
+	t.Parallel()
 	opts := natstest.DefaultTestOptions
 	opts.Port = -1
 	opts.JetStream = true
@@ -233,6 +234,7 @@ func TestEnsureStreamsCreatesResultsWithMaxAge(t *testing.T) {
 // Switching createStreams to false stops the table's dead-letter watcher
 // (#1124); the streams stay.
 func TestReconcileStopsDeadLetterWatcherWhenCreateStreamsOff(t *testing.T) {
+	t.Parallel()
 	opts := natstest.DefaultTestOptions
 	opts.Port = -1
 	opts.JetStream = true

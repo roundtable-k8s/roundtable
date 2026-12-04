@@ -38,7 +38,7 @@ var _ = Describe("Mission Integration Tests", func() {
 	const (
 		namespace = "default"
 		timeout   = 30 * time.Second
-		interval  = 500 * time.Millisecond
+		interval  = 100 * time.Millisecond
 	)
 
 	var ctx context.Context
@@ -183,10 +183,7 @@ var _ = Describe("Mission Integration Tests", func() {
 			}, timeout, interval).Should(Equal(aiv1alpha1.MissionPhasePending))
 
 			// Phase 2: Progress to Active through multiple reconciles
-			for range 10 {
-				_, _ = r.Reconcile(ctx, reconcile.Request{NamespacedName: missionNN})
-				time.Sleep(200 * time.Millisecond)
-			}
+			reconcileMissionUntilChains(r, missionNN, chainName)
 
 			// Verify chain copy created with correct name
 			missionChainName := fmt.Sprintf("mission-%s-%s", missionName, chainName)
@@ -327,14 +324,7 @@ var _ = Describe("Mission Integration Tests", func() {
 			}
 
 			// Progress through phases until Active
-			for range 10 {
-				_, _ = r.Reconcile(ctx, reconcile.Request{NamespacedName: missionNN})
-				m := &aiv1alpha1.Mission{}
-				if err := k8sClient.Get(ctx, missionNN, m); err == nil && m.Status.Phase == aiv1alpha1.MissionPhaseActive {
-					break
-				}
-				time.Sleep(100 * time.Millisecond)
-			}
+			reconcileMissionUntilActive(r, missionNN)
 
 			// Record chain cost BEFORE next reconcile (reconcileActive checks
 			// budget); the mission's cost comes from its chains.
@@ -489,10 +479,7 @@ var _ = Describe("Mission Integration Tests", func() {
 			}
 
 			// Progress through phases
-			for range 15 {
-				_, _ = r.Reconcile(ctx, reconcile.Request{NamespacedName: missionNN})
-				time.Sleep(100 * time.Millisecond)
-			}
+			reconcileMissionUntilChains(r, missionNN, chainName)
 
 			// Mark chain as succeeded
 			missionChainName := fmt.Sprintf("mission-%s-%s", missionName, chainName)
@@ -527,14 +514,11 @@ var _ = Describe("Mission Integration Tests", func() {
 			// ResultsRetained=False says why.
 			m := &aiv1alpha1.Mission{}
 			Expect(k8sClient.Get(ctx, missionNN, m)).To(Succeed())
-			for range 10 {
+			Eventually(func() *metav1.Condition {
 				_, _ = r.Reconcile(ctx, reconcile.Request{NamespacedName: missionNN})
 				_ = k8sClient.Get(ctx, missionNN, m)
-				if meta.FindStatusCondition(m.Status.Conditions, aiv1alpha1.ConditionMissionResultsRetained) != nil {
-					break
-				}
-				time.Sleep(200 * time.Millisecond)
-			}
+				return meta.FindStatusCondition(m.Status.Conditions, aiv1alpha1.ConditionMissionResultsRetained)
+			}, timeout, interval).ShouldNot(BeNil())
 
 			cond := meta.FindStatusCondition(m.Status.Conditions, aiv1alpha1.ConditionMissionResultsRetained)
 			Expect(cond).NotTo(BeNil())
@@ -656,10 +640,7 @@ var _ = Describe("Mission Integration Tests", func() {
 			}
 
 			// Progress to Active phase
-			for range 15 {
-				_, _ = r.Reconcile(ctx, reconcile.Request{NamespacedName: missionNN})
-				time.Sleep(100 * time.Millisecond)
-			}
+			reconcileMissionUntilChains(r, missionNN, chainName1, chainName2)
 
 			// Verify chain copies created with correct naming
 			for _, cn := range []string{chainName1, chainName2} {
@@ -800,10 +781,7 @@ var _ = Describe("Mission Integration Tests", func() {
 			}
 
 			// Progress to Active phase
-			for range 15 {
-				_, _ = r.Reconcile(ctx, reconcile.Request{NamespacedName: missionNN})
-				time.Sleep(100 * time.Millisecond)
-			}
+			reconcileMissionUntilChains(r, missionNN, chainName1, chainName2)
 
 			// Mark first chain as succeeded
 			mc1Name := fmt.Sprintf("mission-%s-%s", missionName, chainName1)
@@ -865,3 +843,30 @@ var _ = Describe("Mission Integration Tests", func() {
 		})
 	})
 })
+
+// reconcileMissionUntilActive reconciles the Mission until it reaches Active,
+// polling on the real phase instead of a fixed number of sleeps.
+func reconcileMissionUntilActive(r *MissionReconciler, nn types.NamespacedName) {
+	GinkgoHelper()
+	Eventually(func() aiv1alpha1.MissionPhase {
+		_, _ = r.Reconcile(ctx, reconcile.Request{NamespacedName: nn})
+		m := &aiv1alpha1.Mission{}
+		_ = k8sClient.Get(ctx, nn, m)
+		return m.Status.Phase
+	}, 30*time.Second, 100*time.Millisecond).Should(Equal(aiv1alpha1.MissionPhaseActive))
+}
+
+// reconcileMissionUntilChains reconciles the Mission until it is Active and
+// the mission-scoped copy of every named chain exists.
+func reconcileMissionUntilChains(r *MissionReconciler, nn types.NamespacedName, chains ...string) {
+	GinkgoHelper()
+	Eventually(func(g Gomega) {
+		_, _ = r.Reconcile(ctx, reconcile.Request{NamespacedName: nn})
+		m := &aiv1alpha1.Mission{}
+		g.Expect(k8sClient.Get(ctx, nn, m)).To(Succeed())
+		g.Expect(m.Status.Phase).To(Equal(aiv1alpha1.MissionPhaseActive))
+		for _, c := range chains {
+			g.Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: nn.Namespace, Name: fmt.Sprintf("mission-%s-%s", nn.Name, c)}, &aiv1alpha1.Chain{})).To(Succeed())
+		}
+	}, 30*time.Second, 100*time.Millisecond).Should(Succeed())
+}

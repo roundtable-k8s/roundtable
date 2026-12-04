@@ -226,6 +226,9 @@ var _ = Describe("Trigger controller", func() {
 
 	AfterEach(func() {
 		r.init()
+		// Shutting the server down first ends the consumer loops' pending
+		// Fetch at once instead of after its 5s max wait.
+		srv.Shutdown()
 		r.consumers.stopAll()
 		triggers := &aiv1alpha1.TriggerList{}
 		Expect(k8sClient.List(ctx, triggers, client.InNamespace(ns))).To(Succeed())
@@ -630,7 +633,9 @@ var _ = Describe("Trigger controller", func() {
 			Expect(k8sClient.Create(ctx, old)).To(Succeed())
 			// The stream is recreated after that run: wait out the
 			// one-second resolution of creationTimestamp.
-			time.Sleep(2 * time.Second)
+			Eventually(func() bool {
+				return time.Now().After(old.CreationTimestamp.Add(time.Second))
+			}, 3*time.Second, 50*time.Millisecond).Should(BeTrue())
 			recreateStream()
 			reconcileTrigger("oldlegacy")
 
