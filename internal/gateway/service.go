@@ -115,6 +115,9 @@ type Service struct {
 	// ScheduleReader reads schedule Triggers and the Chains they started. nil
 	// disables GET /v1/schedules/{namespace}/{name}/runs and its result route.
 	ScheduleReader client.Reader
+	// Cards reads knight agent cards (get_knight, GET /v1/knights/{name} and
+	// the description/skills of list_knights). nil serves knights without cards.
+	Cards CardSource
 
 	hookLimits *hookLimiter
 	hookMisses *hookMissCache
@@ -172,11 +175,15 @@ func (s *Service) ListKnights(ctx context.Context, namespace string, load bool) 
 		return nil, err
 	}
 	out := make([]KnightInfo, 0, len(knights))
+	cards := newTableCards(s.Cards, s.Log)
 	for i := range knights {
 		if !s.knightGranted(ctx, ns, knights[i].Name) {
 			continue
 		}
 		info := knightInfo(&knights[i], s.Opts.DefaultKnightImage)
+		if card := cards.get(info.RoundTable, info.Name); card != nil {
+			info.addCard(card)
+		}
 		if load {
 			info.Queue = s.knightQueue(ctx, &knights[i])
 		}

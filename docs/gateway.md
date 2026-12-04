@@ -679,7 +679,9 @@ Optional body: `{"force": true, "namespace": "...", "table": "..."}`.
 ### `GET /v1/knights?namespace=&load=`
 
 Lists knights with their name, domain, model, agent runtime, phase, readiness
-and whether they are suspended.
+and whether they are suspended. When the knight has an [agent
+card](agent-cards.md#reading-cards-through-the-gateway), each entry also has
+its `description` and `skills` (skill ids); both are left out without a card.
 
 With `load=true` each knight also carries `queue: {pending, inFlight}`: tasks
 queued for it and tasks it has taken but not yet answered, read from its
@@ -687,6 +689,14 @@ durable NATS consumer (so work started by chains counts too). A knight whose
 consumer does not exist yet reports zeros. If NATS cannot be read for a knight,
 its `queue` is left out and the error is logged. Without `load` NATS is not
 called and the response is unchanged.
+
+### `GET /v1/knights/{name}?namespace=`
+
+The knight's `list_knights` fields plus its full agent card as `card`
+(`null` when the knight has none or cards cannot be read). It only reads the
+cards bucket: no task is published, so a suspended knight is not woken. `404`
+for an unknown knight. See [Reading cards through the
+gateway](agent-cards.md#reading-cards-through-the-gateway).
 
 ### Knight snapshots
 
@@ -1668,6 +1678,7 @@ The endpoint is `POST /mcp` (streamable HTTP, stateless). Its tools are:
 | Tool | Input | Returns |
 |------|-------|---------|
 | `list_knights` | `namespace?`, `load?` | `{knights: [...]}` |
+| `get_knight` | `knight`, `namespace?` | The knight's list fields plus its agent card (`card`, `null` when it has none). Read-only; does not wake a suspended knight. |
 | `invoke_knight` | `knight`, `task`, `runId?`, `model?`, `timeoutSeconds?`, `namespace?` | Text content is the knight's output. Structured content is the task record. A failed task is returned as a tool error; a plan-quota refusal starts with `usage limited:`. A pending task returns a note to call `get_task`. |
 | `get_task` | `taskId` | The task record (same text/error conventions) |
 | `list_tasks` | `knight?`, `runId?`, `status?`, `limit?` | `{tasks: [...]}` |

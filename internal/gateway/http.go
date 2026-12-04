@@ -80,6 +80,7 @@ func (s *Service) routes() []route {
 		}},
 		{pattern: "GET /openapi.json", handler: s.handleOpenAPI},
 		{pattern: "GET /v1/knights", handler: s.handleListKnights},
+		{pattern: "GET /v1/knights/{name}", handler: s.handleGetKnight},
 		{pattern: "POST /v1/knights/{name}/invoke", handler: s.handleInvoke},
 		{pattern: "GET /v1/knights/{name}/snapshots", handler: s.handleListSnapshots},
 		// Served even when snapshots are off, to answer 403 with the reason
@@ -154,6 +155,15 @@ func (s *Service) handleListKnights(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"knights": knights})
+}
+
+func (s *Service) handleGetKnight(w http.ResponseWriter, r *http.Request) {
+	d, err := s.GetKnight(r.Context(), r.URL.Query().Get("namespace"), r.PathValue("name"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
 }
 
 const (

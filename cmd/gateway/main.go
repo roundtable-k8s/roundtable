@@ -267,6 +267,9 @@ func main() {
 		Runs:  gateway.RunOptions{TTL: runTTL},
 		Hooks: gateway.HookOptions{MaxBodyBytes: hookMaxBody, Rate: hookRate, Burst: hookBurst},
 	}, log)
+	// Cards are optional: the bucket is opened on first use and a failure
+	// only drops the card fields (the operator creates the bucket).
+	svc.Cards = &gateway.LazyCards{NC: nc, Bucket: natspkg.CardsBucketFromEnv()}
 	if missionsEnabled {
 		svc.Missions = k8s
 	}
