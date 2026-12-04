@@ -301,6 +301,7 @@ func (e *env) do(t *testing.T, method, path, token string, body any) (*http.Resp
 }
 
 func TestInvokeReturnsResult(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	resp, body := e.do(t, "POST", "/v1/knights/operator/invoke", testToken, InvokeRequest{Task: "hello", Model: "deep"})
 	if resp.StatusCode != http.StatusOK {
@@ -356,6 +357,7 @@ func TestInvokeReturnsResult(t *testing.T) {
 }
 
 func TestInvokeStructuredResult(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	_, body := e.do(t, "POST", "/v1/knights/operator/invoke", testToken, InvokeRequest{Task: "structured"})
 	if body["verdict"] != "needs_changes" {
@@ -375,6 +377,7 @@ func TestInvokeStructuredResult(t *testing.T) {
 }
 
 func TestInvokeKeepsUsage(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	_, body := e.do(t, "POST", "/v1/knights/operator/invoke", testToken, InvokeRequest{Task: "usage-zero"})
 	tokens, _ := body["tokens"].(map[string]any)
@@ -395,6 +398,7 @@ func TestInvokeKeepsUsage(t *testing.T) {
 }
 
 func TestInvokeTaskSubject(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	resp, body := e.do(t, "POST", "/v1/knights/reviewer/invoke", testToken, InvokeRequest{Task: "pi-format"})
 	if resp.StatusCode != http.StatusOK || body["output"] != "pi says hi" || body["status"] != string(TaskSucceeded) {
@@ -413,6 +417,7 @@ func TestInvokeTaskSubject(t *testing.T) {
 }
 
 func TestInvokeTimeoutThenGet(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	resp, body := e.do(t, "POST", "/v1/knights/operator/invoke", testToken,
 		map[string]any{"task": "hold on", "timeoutSeconds": 1})
@@ -444,6 +449,7 @@ func TestInvokeTimeoutThenGet(t *testing.T) {
 }
 
 func TestInvokeZeroTimeoutIsAsync(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	close(e.knight.release)
 	resp, body := e.do(t, "POST", "/v1/knights/operator/invoke", testToken, InvokeRequest{Task: "hold", TimeoutSeconds: new(0)})
@@ -456,6 +462,7 @@ func TestInvokeZeroTimeoutIsAsync(t *testing.T) {
 }
 
 func TestFollowUpReusesRunID(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	_, first := e.do(t, "POST", "/v1/knights/operator/invoke", testToken, InvokeRequest{Task: "one"})
 	runID := first["runId"].(string)
@@ -475,6 +482,7 @@ func TestFollowUpReusesRunID(t *testing.T) {
 }
 
 func TestKnightFailure(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	resp, body := e.do(t, "POST", "/v1/knights/operator/invoke", testToken, InvokeRequest{Task: "please fail"})
 	if resp.StatusCode != http.StatusOK || body["status"] != string(TaskFailed) || body["error"] != "boom" {
@@ -483,6 +491,7 @@ func TestKnightFailure(t *testing.T) {
 }
 
 func TestKnightUsageLimited(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	resp, body := e.do(t, "POST", "/v1/knights/operator/invoke", testToken, InvokeRequest{Task: "over quota"})
 	if resp.StatusCode != http.StatusOK || body["status"] != string(TaskFailed) || body["usageLimited"] != true {
@@ -510,6 +519,7 @@ func TestKnightUsageLimited(t *testing.T) {
 }
 
 func TestInvokeErrors(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	cases := []struct {
 		name, path string
@@ -544,6 +554,7 @@ func TestInvokeErrors(t *testing.T) {
 }
 
 func TestMaxInFlight(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{MaxInFlight: 1})
 	done := make(chan struct{})
 	go func() {
@@ -564,6 +575,7 @@ func TestMaxInFlight(t *testing.T) {
 }
 
 func TestAuth(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	for _, tok := range []string{"", "wrong-token-0123456789"} {
 		for _, path := range []string{"/v1/knights", "/v1/tasks", "/mcp"} {
@@ -588,6 +600,7 @@ func TestAuth(t *testing.T) {
 }
 
 func TestTokenFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "token")
 	write := func(s string) {
@@ -632,6 +645,7 @@ func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func TestMCP(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -759,6 +773,7 @@ func (e *env) doKey(t *testing.T, path, key string, body any) (*http.Response, m
 }
 
 func TestInvokeIdempotencyKey(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	path := "/v1/knights/operator/invoke"
 
@@ -806,6 +821,7 @@ func TestInvokeIdempotencyKey(t *testing.T) {
 }
 
 func TestInvokeIdempotencyKeyReplayPending(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	zero := 0
 	path := "/v1/knights/operator/invoke"
@@ -920,6 +936,7 @@ func queueOf(t *testing.T, body map[string]any, name string) (map[string]any, bo
 }
 
 func TestListKnightsLoad(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	bus := &loadBus{Bus: e.svc.Bus, loads: map[string][2]uint64{
 		"Operator-consumer": {3, 1},
@@ -955,6 +972,7 @@ func TestListKnightsLoad(t *testing.T) {
 }
 
 func TestListKnightsLoadRealConsumer(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	// "Fake-consumer" exists on the tasks stream; no knight is named fake, so
 	// every listed knight has no consumer yet and reports zeros.
@@ -969,6 +987,7 @@ func TestListKnightsLoadRealConsumer(t *testing.T) {
 // returns the earlier task without asking, and a declined new invoke returns
 // the Admit error unchanged, publishing nothing.
 func TestInvokeAdmitAfterReplayAndDeclined(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	published := 0
 	e.svc.Bus = publishCounter{Bus: e.svc.Bus, n: &published}

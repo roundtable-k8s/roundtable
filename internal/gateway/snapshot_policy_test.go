@@ -80,6 +80,7 @@ func renderGatewayRBAC(t *testing.T, helm string) []*unstructured.Unstructured {
 // an API server and checks that the gateway ServiceAccount can still request
 // a snapshot but cannot change anything else on a Knight.
 func TestSnapshotPolicy(t *testing.T) {
+	t.Parallel()
 	// In CI a missing prerequisite must fail loudly, not skip: the policy
 	// would otherwise go untested without anyone noticing.
 	unmet := t.Skipf

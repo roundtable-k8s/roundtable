@@ -136,6 +136,7 @@ func scheduleNames(body map[string]any) []string {
 }
 
 func TestListSchedules(t *testing.T) {
+	t.Parallel()
 	e := newScheduleEnv(t, true)
 
 	resp, body := e.do(t, "GET", "/v1/schedules", testToken, nil)
@@ -174,6 +175,7 @@ func TestListSchedules(t *testing.T) {
 }
 
 func TestGetSchedule(t *testing.T) {
+	t.Parallel()
 	e := newScheduleEnv(t, true)
 
 	resp, body := e.do(t, "GET", "/v1/schedules/"+testNS+"/morning", testToken, nil)
@@ -215,6 +217,7 @@ func TestGetSchedule(t *testing.T) {
 }
 
 func TestSchedulesDisabled(t *testing.T) {
+	t.Parallel()
 	e := newScheduleEnv(t, false)
 	if resp, _ := e.do(t, "GET", "/v1/schedules", testToken, nil); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("status %d, want 404 when schedules are disabled", resp.StatusCode)
@@ -222,6 +225,7 @@ func TestSchedulesDisabled(t *testing.T) {
 }
 
 func TestScheduleManifest(t *testing.T) {
+	t.Parallel()
 	e := newScheduleEnv(t, true)
 	req, _ := http.NewRequest("GET", e.server.URL+"/v1/schedules/"+testNS+"/morning/manifest", nil)
 	req.Header.Set("Authorization", "Bearer "+testToken)
@@ -266,6 +270,7 @@ func TestScheduleManifest(t *testing.T) {
 }
 
 func TestScheduleManagedBy(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name        string
 		labels      map[string]string
@@ -293,6 +298,7 @@ func TestScheduleManagedBy(t *testing.T) {
 }
 
 func TestDescribeCron(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"0 7 * * 1-5":     "at 07:00 on Monday to Friday",
 		"30 2 * * *":      "every day at 02:30",
@@ -319,6 +325,7 @@ func TestDescribeCron(t *testing.T) {
 }
 
 func TestScheduleViewKnightTarget(t *testing.T) {
+	t.Parallel()
 	tr := scheduleTrigger(testNS, "ping", "*/5 * * * *", "")
 	tr.Spec.Target = aiv1alpha1.TriggerTarget{Knight: &aiv1alpha1.TriggerKnightTarget{Name: "galahad", Task: "ping"}}
 	v := scheduleView(tr, map[string]string{"": "fleet-a"}, nil)
@@ -332,6 +339,7 @@ func TestScheduleViewKnightTarget(t *testing.T) {
 }
 
 func TestScheduleViewKnightFiringOutcome(t *testing.T) {
+	t.Parallel()
 	for _, o := range []aiv1alpha1.TriggerFiringOutcome{
 		aiv1alpha1.TriggerFiringSucceeded, aiv1alpha1.TriggerFiringFailed, aiv1alpha1.TriggerFiringLost,
 	} {
@@ -346,6 +354,7 @@ func TestScheduleViewKnightFiringOutcome(t *testing.T) {
 }
 
 func TestKnightSummary(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("x", 100)
 	cases := []struct{ task, want string }{
 		{"ping", "knight k: ping"},
@@ -361,6 +370,7 @@ func TestKnightSummary(t *testing.T) {
 }
 
 func TestScheduleViewKnightTargetTable(t *testing.T) {
+	t.Parallel()
 	tr := scheduleTrigger(testNS, "ping", "*/5 * * * *", "")
 	tr.Spec.Target = aiv1alpha1.TriggerTarget{Knight: &aiv1alpha1.TriggerKnightTarget{Name: "galahad", Task: "ping"}}
 	v := scheduleView(tr, nil, func(n string) string { return "table-of-" + n })
@@ -370,6 +380,7 @@ func TestScheduleViewKnightTargetTable(t *testing.T) {
 }
 
 func TestScheduleViewConcurrencyAndSuspension(t *testing.T) {
+	t.Parallel()
 	// Defaults when unset.
 	v := scheduleView(scheduleTrigger(testNS, "a", "* * * * *", "digest"), nil, nil)
 	if v.Concurrency.Policy != "Allow" || v.Concurrency.MaxActive != 0 || v.StartingDeadlineSeconds != nil {
@@ -445,6 +456,7 @@ func (c *chainCountingClient) Get(ctx context.Context, key client.ObjectKey, obj
 // A schedules list must read only the Chains the schedules reference, not
 // every Chain in the namespace (finished runs carry full step outputs).
 func TestListSchedulesDoesNotListChains(t *testing.T) {
+	t.Parallel()
 	scheme := runtime.NewScheme()
 	_ = aiv1alpha1.AddToScheme(scheme)
 	digest := templateChain("digest", false)

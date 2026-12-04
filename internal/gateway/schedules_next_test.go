@@ -40,6 +40,7 @@ func fireTimes(r *ScheduleNextRuns) []string {
 }
 
 func TestNextFireTimesBerlinAcrossDST(t *testing.T) {
+	t.Parallel()
 	r, err := nextFireTimes("0 7 * * 1-5", "Europe/Berlin", 4, nextTestNow, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -61,6 +62,7 @@ func TestNextFireTimesBerlinAcrossDST(t *testing.T) {
 }
 
 func TestNextFireTimesDefaultsAndStrictlyAfterNow(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 3, 26, 7, 0, 0, 0, time.UTC)
 	r, err := nextFireTimes("0 7 * * *", "", 2, now, nil)
 	if err != nil {
@@ -76,6 +78,7 @@ func TestNextFireTimesDefaultsAndStrictlyAfterNow(t *testing.T) {
 }
 
 func TestNextFireTimesInvalid(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, expr, tz string
 		count          int
@@ -105,6 +108,7 @@ func TestNextFireTimesInvalid(t *testing.T) {
 }
 
 func TestScheduleNextEndpoints(t *testing.T) {
+	t.Parallel()
 	e := newScheduleEnv(t, true)
 	e.svc.now = func() time.Time { return nextTestNow }
 
@@ -157,6 +161,7 @@ func TestScheduleNextEndpoints(t *testing.T) {
 }
 
 func TestMCPScheduleNextRuns(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	e := newScheduleEnv(t, true)
@@ -190,6 +195,7 @@ func TestMCPScheduleNextRuns(t *testing.T) {
 }
 
 func TestScheduleNextSuspendedByAnnotation(t *testing.T) {
+	t.Parallel()
 	e := newActionEnv(t, true)
 	base := "/v1/schedules/" + testNS + "/git-digest"
 	if resp, body := e.do(t, "GET", base+"/next", testToken, nil); resp.StatusCode != http.StatusOK || body["suspended"] != nil {
@@ -205,6 +211,7 @@ func TestScheduleNextSuspendedByAnnotation(t *testing.T) {
 }
 
 func TestSchedulePreviewErrorsNameQueryParams(t *testing.T) {
+	t.Parallel()
 	e := newScheduleEnv(t, true)
 	for path, want := range map[string]string{
 		"/v1/schedules/preview?cron=not+a+cron":                   "cron:",

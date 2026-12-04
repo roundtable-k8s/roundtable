@@ -106,6 +106,7 @@ func runsOf(body map[string]any) []map[string]any {
 }
 
 func TestScheduleRunsKnightFiringReason(t *testing.T) {
+	t.Parallel()
 	trg := runScheduleTrigger("digest-daily", func(t *aiv1alpha1.Trigger) {
 		t.Status.RecentFirings = []aiv1alpha1.TriggerFiring{
 			{Time: metav1.NewTime(scheduleT0), Key: "k", Run: "invoke-x-1",
@@ -124,6 +125,7 @@ func TestScheduleRunsKnightFiringReason(t *testing.T) {
 }
 
 func TestScheduleRunsHistory(t *testing.T) {
+	t.Parallel()
 	trg := runScheduleTrigger("digest-daily", func(t *aiv1alpha1.Trigger) {
 		t.Status.RecentFirings = []aiv1alpha1.TriggerFiring{
 			{Time: metav1.NewTime(scheduleT0.AddDate(0, 0, 3)), Key: "k3", SkipReason: "missed schedule time by more than startingDeadlineSeconds"},
@@ -169,6 +171,7 @@ func TestScheduleRunsHistory(t *testing.T) {
 }
 
 func TestScheduleRunsOnlyForSchedules(t *testing.T) {
+	t.Parallel()
 	hook := runScheduleTrigger("hook", func(t *aiv1alpha1.Trigger) {
 		t.Spec.Source = aiv1alpha1.TriggerSource{Webhook: &aiv1alpha1.TriggerWebhookSource{}}
 	})
@@ -184,6 +187,7 @@ func TestScheduleRunsOnlyForSchedules(t *testing.T) {
 }
 
 func TestScheduleRunResult(t *testing.T) {
+	t.Parallel()
 	trg := runScheduleTrigger("digest-daily", nil)
 	other := runScheduleTrigger("other", nil)
 	e := newRunsEnv(t, trg, other,
@@ -229,6 +233,7 @@ func knightScheduleTrigger(name string, firings ...aiv1alpha1.TriggerFiring) *ai
 }
 
 func TestScheduleRunResultKnightTarget(t *testing.T) {
+	t.Parallel()
 	done := scheduleT0.Add(time.Minute)
 	trg := knightScheduleTrigger("k",
 		aiv1alpha1.TriggerFiring{Run: "task-1", Time: metav1.NewTime(scheduleT0), Key: "a"},
@@ -271,6 +276,7 @@ func TestScheduleRunResultKnightTarget(t *testing.T) {
 }
 
 func TestScheduleRunsKnightUsage(t *testing.T) {
+	t.Parallel()
 	calls := 4
 	trg := knightScheduleTrigger("u",
 		aiv1alpha1.TriggerFiring{Run: "invoke-op-1-a", Time: metav1.NewTime(scheduleT0.Add(2 * time.Hour)), Key: "a"},
@@ -309,6 +315,7 @@ func missionScheduleRun(trg *aiv1alpha1.Trigger, name, result string) *aiv1alpha
 }
 
 func TestScheduleRunResultMissionTarget(t *testing.T) {
+	t.Parallel()
 	missionTarget := func(t *aiv1alpha1.Trigger) {
 		t.Spec.Target = aiv1alpha1.TriggerTarget{Mission: &aiv1alpha1.TriggerMissionTarget{}}
 	}
@@ -338,6 +345,7 @@ func TestScheduleRunResultMissionTarget(t *testing.T) {
 }
 
 func TestScheduleRunsDisabled(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	if resp, _ := e.do(t, "GET", "/v1/schedules/"+testNS+"/x/runs", testToken, nil); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("status = %d, want 404 with schedule runs disabled", resp.StatusCode)
@@ -345,6 +353,7 @@ func TestScheduleRunsDisabled(t *testing.T) {
 }
 
 func TestEffectiveTaskTTL(t *testing.T) {
+	t.Parallel()
 	if got := EffectiveTaskTTL(7*24*time.Hour, DefaultScheduleResultRetention); got != DefaultScheduleResultRetention {
 		t.Errorf("got %v, want the retention", got)
 	}

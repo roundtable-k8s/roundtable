@@ -92,6 +92,7 @@ func roundTrip(t *testing.T, svc *Service) map[string]any {
 }
 
 func TestOpenAPIRoutesInSync(t *testing.T) {
+	t.Parallel()
 	svc := withKnights(openAPIService(t, true, true, true, true))
 	routes := svc.routes()
 	served := make([]string, 0, len(routes))
@@ -113,6 +114,7 @@ func TestOpenAPIRoutesInSync(t *testing.T) {
 }
 
 func TestOpenAPIFeatureGroups(t *testing.T) {
+	t.Parallel()
 	has := func(doc map[string]any, prefix string) bool {
 		for _, op := range documented(t, doc) {
 			if strings.Contains(op, " "+prefix) {
@@ -153,6 +155,7 @@ func TestOpenAPIFeatureGroups(t *testing.T) {
 }
 
 func TestOpenAPIDocumentIsStructurallyValid(t *testing.T) {
+	t.Parallel()
 	doc := roundTrip(t, openAPIService(t, true, true, true))
 	if doc["openapi"] != "3.1.0" {
 		t.Errorf("openapi = %v", doc["openapi"])
@@ -235,6 +238,7 @@ func TestOpenAPIDocumentIsStructurallyValid(t *testing.T) {
 }
 
 func TestOpenAPIEndpointRequiresAuth(t *testing.T) {
+	t.Parallel()
 	svc := openAPIService(t, true, false, false)
 	tokenFile := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(tokenFile, []byte(testToken+"\n"), 0o600); err != nil {

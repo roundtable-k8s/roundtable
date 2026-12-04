@@ -147,6 +147,7 @@ func startHeldTask(t *testing.T, e *env) string {
 }
 
 func TestTaskEventsStreamActivityThenResult(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{StreamHeartbeat: 50 * time.Millisecond})
 	taskID := startHeldTask(t, e)
 
@@ -191,6 +192,7 @@ func TestTaskEventsStreamActivityThenResult(t *testing.T) {
 }
 
 func TestTaskEventsFinishedTaskReturnsResultAtOnce(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	resp, out := e.do(t, http.MethodPost, "/v1/knights/operator/invoke", testToken, map[string]any{"task": "hello"})
 	if resp.StatusCode != http.StatusOK {
@@ -213,6 +215,7 @@ func TestTaskEventsFinishedTaskReturnsResultAtOnce(t *testing.T) {
 }
 
 func TestTaskEventsUnknownTask(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	resp, _ := e.do(t, http.MethodGet, "/v1/tasks/nope/events", testToken, nil)
 	if resp.StatusCode != http.StatusNotFound {
@@ -225,6 +228,7 @@ func TestTaskEventsUnknownTask(t *testing.T) {
 }
 
 func TestTaskEventsMaxStreamsAndShutdown(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{MaxStreams: 1, StreamHeartbeat: 50 * time.Millisecond})
 	taskID := startHeldTask(t, e)
 
@@ -246,6 +250,7 @@ func TestTaskEventsMaxStreamsAndShutdown(t *testing.T) {
 }
 
 func TestRunEventsStreamsStepChangesAndResult(t *testing.T) {
+	t.Parallel()
 	e := newRunEnv(t, Options{StreamHeartbeat: 50 * time.Millisecond}, true)
 	ns := runNATS(t)
 	nc, err := nats.Connect(ns.ClientURL())
@@ -351,6 +356,7 @@ func TestRunEventsStreamsStepChangesAndResult(t *testing.T) {
 }
 
 func TestRunEventsFinishedRunAndErrors(t *testing.T) {
+	t.Parallel()
 	e := newRunEnv(t, Options{}, true)
 	resp, _ := e.do(t, http.MethodPost, "/v1/chains/digest/runs", testToken, map[string]any{})
 	if resp.StatusCode != http.StatusAccepted {
@@ -381,6 +387,7 @@ func TestRunEventsFinishedRunAndErrors(t *testing.T) {
 }
 
 func TestMCPInvokeKnightReportsProgress(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -420,9 +427,19 @@ func TestMCPInvokeKnightReportsProgress(t *testing.T) {
 			}
 		}
 	}()
+	// Let the knight finish once the first progress message has arrived.
 	go func() {
-		time.Sleep(700 * time.Millisecond)
-		close(e.knight.release)
+		defer close(e.knight.release)
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			mu.Lock()
+			n := len(msgs)
+			mu.Unlock()
+			if n > 0 {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
 	}()
 
 	params := &mcp.CallToolParams{Name: "invoke_knight", Arguments: map[string]any{"knight": "operator", "task": "hold on"}}

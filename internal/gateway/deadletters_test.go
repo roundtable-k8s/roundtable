@@ -86,6 +86,7 @@ func countTasks(t *testing.T, e *env, id string) int {
 }
 
 func TestDeadLettersListAndRetry(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	add := seedDeadLetters(t, e)
 	add(deadletter.Entry{TaskID: "t-lost", Knight: "reviewer", Reason: deadletter.ReasonLost, Error: "knight went away",
@@ -182,6 +183,7 @@ func TestDeadLettersListAndRetry(t *testing.T) {
 }
 
 func TestDeadLetterConcurrentRetryPublishesOnce(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	add := seedDeadLetters(t, e)
 	add(deadletter.Entry{TaskID: "t-race", Knight: "reviewer", Reason: deadletter.ReasonLost,
@@ -205,6 +207,7 @@ func TestDeadLetterConcurrentRetryPublishesOnce(t *testing.T) {
 }
 
 func TestDeadLettersTotalBeyondLimit(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	add := seedDeadLetters(t, e)
 	for i := range 137 {
@@ -230,6 +233,7 @@ func TestDeadLettersTotalBeyondLimit(t *testing.T) {
 }
 
 func TestDeadLetterEmptyWithoutBucket(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	resp, body := e.do(t, "GET", "/v1/dead-letters", testToken, nil)
 	if resp.StatusCode != 200 || len(body["deadLetters"].([]any)) != 0 || body["total"] != float64(0) {
@@ -238,6 +242,7 @@ func TestDeadLetterEmptyWithoutBucket(t *testing.T) {
 }
 
 func TestTruncateUTF8(t *testing.T) {
+	t.Parallel()
 	if got := truncateUTF8("héllo", 2); got != "h" {
 		t.Fatalf("%q", got)
 	}
@@ -247,6 +252,7 @@ func TestTruncateUTF8(t *testing.T) {
 }
 
 func TestMCPDeadLetters(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	add := seedDeadLetters(t, e)
 	add(deadletter.Entry{TaskID: "t-mcp", Knight: "reviewer", Reason: deadletter.ReasonFailed, Error: "oops",
@@ -288,6 +294,7 @@ func TestMCPDeadLetters(t *testing.T) {
 }
 
 func TestMCPGetDeadLetter(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	add := seedDeadLetters(t, e)
 	add(deadletter.Entry{TaskID: "t-get", Knight: "reviewer", Reason: deadletter.ReasonFailed, Error: "oops",
@@ -316,6 +323,7 @@ func TestMCPGetDeadLetter(t *testing.T) {
 }
 
 func TestDeadLetterRetryOfRetryID(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	add := seedDeadLetters(t, e)
 	add(deadletter.Entry{TaskID: "t-r2", Knight: "reviewer", Reason: deadletter.ReasonFailed, Attempt: 2,
@@ -333,6 +341,7 @@ func TestDeadLetterRetryOfRetryID(t *testing.T) {
 }
 
 func TestDeadLetterRetryLostHasPreviousFailure(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	add := seedDeadLetters(t, e)
 	add(deadletter.Entry{TaskID: "t-lost", Knight: "reviewer", Reason: deadletter.ReasonLost,
@@ -350,6 +359,7 @@ func TestDeadLetterRetryLostHasPreviousFailure(t *testing.T) {
 }
 
 func TestDeadLetterRetryRefusesOtherTable(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	add := seedDeadLetters(t, e)
 	add(deadletter.Entry{TaskID: "t-other", Table: "other", Knight: "reviewer", Reason: deadletter.ReasonFailed,
@@ -364,6 +374,7 @@ func TestDeadLetterRetryRefusesOtherTable(t *testing.T) {
 }
 
 func TestDeadLetterListNewestFirstByDeadLetteredAt(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	add := seedDeadLetters(t, e)
 	now := time.Now().UTC()
@@ -391,6 +402,7 @@ func TestDeadLetterListNewestFirstByDeadLetteredAt(t *testing.T) {
 }
 
 func TestDeadLetterTraceID(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	add := seedDeadLetters(t, e)
 	const tid = "4bf92f3577b34da6a3ce929d0e0e4736"

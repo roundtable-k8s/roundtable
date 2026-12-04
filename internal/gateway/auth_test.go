@@ -141,6 +141,7 @@ func newSAFixture(allowed ...string) *saFixture {
 }
 
 func TestServiceAccountAuth(t *testing.T) {
+	t.Parallel()
 	f := newSAFixture("jobs", "ops")
 	ctx := context.Background()
 
@@ -175,6 +176,7 @@ func TestServiceAccountAuth(t *testing.T) {
 }
 
 func TestServiceAccountAuthSkipsReviewForExpiredJWT(t *testing.T) {
+	t.Parallel()
 	f := newSAFixture()
 	if _, err := f.auth.Authenticate(context.Background(), f.expired); authStatus(err) != http.StatusUnauthorized {
 		t.Fatalf("expired: %v", err)
@@ -185,6 +187,7 @@ func TestServiceAccountAuthSkipsReviewForExpiredJWT(t *testing.T) {
 }
 
 func TestServiceAccountAuthCache(t *testing.T) {
+	t.Parallel()
 	f := newSAFixture()
 	ctx := context.Background()
 	auth := func(tok string) error { _, err := f.auth.Authenticate(ctx, tok); return err }
@@ -255,6 +258,7 @@ func TestServiceAccountAuthCache(t *testing.T) {
 }
 
 func TestServiceAccountAuthCacheBounded(t *testing.T) {
+	t.Parallel()
 	f := newSAFixture()
 	f.auth.MaxEntries = 3
 	for i := range 10 {
@@ -270,6 +274,7 @@ func TestServiceAccountAuthCacheBounded(t *testing.T) {
 }
 
 func TestJWTExpiry(t *testing.T) {
+	t.Parallel()
 	exp := time.Unix(1_900_000_000, 0)
 	if got, ok := jwtExpiry(fakeJWT("x", exp)); !ok || !got.Equal(exp) {
 		t.Fatalf("exp = %v, %v", got, ok)
@@ -344,6 +349,7 @@ func TestHTTPServiceAccountAuth(t *testing.T) {
 }
 
 func TestMCPServiceAccountAuth(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	f := newSAFixture()
 	e.auth.ServiceAccounts = f.auth
@@ -379,6 +385,7 @@ func TestMCPServiceAccountAuth(t *testing.T) {
 }
 
 func TestNamedStaticTokens(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(path, []byte("dashboard dash-token-0123456789\nplain-token-0123456789\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -407,6 +414,7 @@ func TestNamedStaticTokens(t *testing.T) {
 }
 
 func TestCallerAnnotations(t *testing.T) {
+	t.Parallel()
 	ctx := WithCaller(context.Background(), Caller{Kind: CallerServiceAccount, Name: "jobs/runner"})
 
 	r := newRunEnv(t, Options{}, true)
@@ -443,6 +451,7 @@ func TestCallerAnnotations(t *testing.T) {
 }
 
 func TestServiceAccountAuthReviewLimit(t *testing.T) {
+	t.Parallel()
 	f := newSAFixture()
 	f.auth.ReviewRate, f.auth.ReviewBurst = 1, 3
 	ctx := context.Background()
@@ -483,6 +492,7 @@ func TestServiceAccountAuthReviewLimit(t *testing.T) {
 }
 
 func TestHTTPReviewLimit(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	f := newSAFixture()
 	f.auth.ReviewRate, f.auth.ReviewBurst = 1, 2

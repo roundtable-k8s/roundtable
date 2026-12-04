@@ -113,6 +113,7 @@ func (e *snapEnv) knight(t *testing.T, name string) *aiv1alpha1.Knight {
 }
 
 func TestListSnapshots(t *testing.T) {
+	t.Parallel()
 	e := newSnapEnv(t, true)
 	resp, body := e.do(t, http.MethodGet, "/v1/knights/galahad/snapshots", testToken, nil)
 	if resp.StatusCode != http.StatusOK {
@@ -144,6 +145,7 @@ func TestListSnapshots(t *testing.T) {
 }
 
 func TestSnapshotKnightSetsAnnotation(t *testing.T) {
+	t.Parallel()
 	e := newSnapEnv(t, true)
 	resp, body := e.do(t, http.MethodPost, "/v1/knights/galahad/snapshot", testToken, nil)
 	if resp.StatusCode != http.StatusAccepted {
@@ -163,6 +165,7 @@ func TestSnapshotKnightSetsAnnotation(t *testing.T) {
 }
 
 func TestSnapshotKnightRefusals(t *testing.T) {
+	t.Parallel()
 	e := newSnapEnv(t, true)
 	resp, body := e.do(t, http.MethodPost, "/v1/knights/ephemeral/snapshot", testToken, nil)
 	if resp.StatusCode != http.StatusUnprocessableEntity {
@@ -185,6 +188,7 @@ func TestSnapshotKnightRefusals(t *testing.T) {
 }
 
 func TestSnapshotKnightSameSecondConflict(t *testing.T) {
+	t.Parallel()
 	e := newSnapEnv(t, true)
 	fixed := time.Date(2026, 11, 27, 10, 0, 0, 100, time.UTC)
 	now := fixed
@@ -216,6 +220,7 @@ func TestSnapshotKnightSameSecondConflict(t *testing.T) {
 }
 
 func TestSnapshotKnightSuspended(t *testing.T) {
+	t.Parallel()
 	e := newSnapEnv(t, true)
 	resp, body := e.do(t, http.MethodPost, "/v1/knights/sleeper/snapshot?waitSeconds=30", testToken, nil)
 	if resp.StatusCode != http.StatusAccepted {
@@ -230,6 +235,7 @@ func TestSnapshotKnightSuspended(t *testing.T) {
 }
 
 func TestSnapshotKnightWait(t *testing.T) {
+	t.Parallel()
 	e := newSnapEnv(t, true)
 	// Stand in for the controller: once the request arrives, list a snapshot
 	// that is not ready, then flip it to ready.
@@ -278,6 +284,7 @@ func TestSnapshotKnightWait(t *testing.T) {
 }
 
 func TestSnapshotRouteDisabled(t *testing.T) {
+	t.Parallel()
 	e := newSnapEnv(t, false)
 	resp, body := e.do(t, http.MethodPost, "/v1/knights/galahad/snapshot", testToken, nil)
 	if resp.StatusCode != http.StatusForbidden {
@@ -296,6 +303,7 @@ func TestSnapshotRouteDisabled(t *testing.T) {
 }
 
 func TestSnapshotMCPTools(t *testing.T) {
+	t.Parallel()
 	e := newSnapEnv(t, true)
 	ctx := t.Context()
 	cs := connectMCP(ctx, t, e.server.URL)
@@ -325,6 +333,7 @@ func TestSnapshotMCPTools(t *testing.T) {
 }
 
 func TestRequestSnapshot(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		snaps []string
@@ -349,6 +358,7 @@ func TestRequestSnapshot(t *testing.T) {
 }
 
 func TestWaitSnapshotEnds(t *testing.T) {
+	t.Parallel()
 	const req = "1000000000000"
 	for _, tc := range []struct {
 		name      string
@@ -405,6 +415,7 @@ func TestWaitSnapshotEnds(t *testing.T) {
 }
 
 func TestSnapshotMCPToolsDisabled(t *testing.T) {
+	t.Parallel()
 	e := newSnapEnv(t, false)
 	ctx := t.Context()
 	cs := connectMCP(ctx, t, e.server.URL)

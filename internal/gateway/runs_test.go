@@ -159,6 +159,7 @@ func (e *runEnv) finish(t *testing.T, phase aiv1alpha1.ChainPhase, outputs map[s
 }
 
 func TestRunChainCreatesCopyWithInput(t *testing.T) {
+	t.Parallel()
 	e := newRunEnv(t, Options{}, true)
 
 	resp, out := e.do(t, http.MethodPost, "/v1/chains/digest/runs", testToken,
@@ -208,6 +209,7 @@ func TestRunChainCreatesCopyWithInput(t *testing.T) {
 }
 
 func TestRunChainRejects(t *testing.T) {
+	t.Parallel()
 	suspended := templateChain("paused", true)
 	suspended.Spec.Suspend = true
 	mission := templateChain("mission-scoped", true)
@@ -244,6 +246,7 @@ func TestRunChainRejects(t *testing.T) {
 }
 
 func TestRunChainWaitReturnsOutput(t *testing.T) {
+	t.Parallel()
 	e := newRunEnv(t, Options{}, true)
 	go e.finish(t, aiv1alpha1.ChainPhaseSucceeded, map[string]string{"fetch": "raw", "summarise": "the summary"})
 
@@ -265,6 +268,7 @@ func TestRunChainWaitReturnsOutput(t *testing.T) {
 }
 
 func TestRunChainAcceptedThenGetWaits(t *testing.T) {
+	t.Parallel()
 	e := newRunEnv(t, Options{}, true)
 	resp, out := e.do(t, http.MethodPost, "/v1/chains/digest/runs", testToken, map[string]any{"waitSeconds": 0})
 	if resp.StatusCode != http.StatusAccepted {
@@ -297,6 +301,7 @@ func TestRunChainAcceptedThenGetWaits(t *testing.T) {
 }
 
 func TestGetAndListRuns(t *testing.T) {
+	t.Parallel()
 	e := newRunEnv(t, Options{}, true)
 	e.do(t, http.MethodPost, "/v1/chains/digest/runs", testToken, map[string]any{})
 
@@ -329,6 +334,7 @@ func TestGetAndListRuns(t *testing.T) {
 }
 
 func TestRunsDisabled(t *testing.T) {
+	t.Parallel()
 	e := newRunEnv(t, Options{}, false)
 	for _, path := range []string{"/v1/chains", "/v1/runs"} {
 		if resp, _ := e.do(t, http.MethodGet, path, testToken, nil); resp.StatusCode != http.StatusNotFound {
@@ -344,6 +350,7 @@ func TestRunsDisabled(t *testing.T) {
 }
 
 func TestFinalStep(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		steps []aiv1alpha1.ChainStep
 		want  string
@@ -374,6 +381,7 @@ func TestFinalStep(t *testing.T) {
 }
 
 func TestSweepRuns(t *testing.T) {
+	t.Parallel()
 	old := metav1.NewTime(time.Now().Add(-48 * time.Hour))
 	recent := metav1.NewTime(time.Now().Add(-time.Hour))
 	mk := func(name, source string, phase aiv1alpha1.ChainPhase, done *metav1.Time) *aiv1alpha1.Chain {
@@ -417,6 +425,7 @@ func TestSweepRuns(t *testing.T) {
 }
 
 func TestMCPRuns(t *testing.T) {
+	t.Parallel()
 	e := newRunEnv(t, Options{}, true)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -506,6 +515,7 @@ func TestMCPRuns(t *testing.T) {
 }
 
 func TestRunChainIdempotencyKey(t *testing.T) {
+	t.Parallel()
 	e := newRunEnv(t, Options{}, true)
 	path := "/v1/chains/digest/runs"
 
@@ -565,6 +575,7 @@ func (e *runEnv) playCancel(t *testing.T) {
 }
 
 func TestCancelRun(t *testing.T) {
+	t.Parallel()
 	e := newRunEnv(t, Options{}, true)
 	resp, out := e.do(t, http.MethodPost, "/v1/chains/digest/runs", testToken, map[string]any{"input": "x"})
 	if resp.StatusCode != http.StatusAccepted {
@@ -607,6 +618,7 @@ func TestCancelRun(t *testing.T) {
 }
 
 func TestCancelRunDisabledAndBadBody(t *testing.T) {
+	t.Parallel()
 	e := newRunEnv(t, Options{}, false)
 	if resp, _ := e.do(t, http.MethodPost, "/v1/runs/"+testNS+"/x/cancel", testToken, nil); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("disabled: %d", resp.StatusCode)
@@ -618,6 +630,7 @@ func TestCancelRunDisabledAndBadBody(t *testing.T) {
 }
 
 func TestMCPCancelRun(t *testing.T) {
+	t.Parallel()
 	e := newRunEnv(t, Options{}, true)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -660,6 +673,7 @@ func TestMCPCancelRun(t *testing.T) {
 }
 
 func TestRunChainBusyCreatesNothing(t *testing.T) {
+	t.Parallel()
 	e := newRunEnv(t, Options{MaxInFlight: 1}, true)
 	path := "/v1/chains/digest/runs"
 	e.svc.inflight <- struct{}{} // another wait holds the only slot
@@ -693,6 +707,7 @@ func TestRunChainBusyCreatesNothing(t *testing.T) {
 }
 
 func TestCancelResultFailedForAnotherReason(t *testing.T) {
+	t.Parallel()
 	rec := &RunRecord{Namespace: "ns", Run: "r1", Chain: "c", Done: true, Phase: "Failed",
 		Steps: []RunStep{{Name: "s", Error: "boom"}}}
 	text := cancelResult(rec).Content[0].(*mcp.TextContent).Text
@@ -706,6 +721,7 @@ func TestCancelResultFailedForAnotherReason(t *testing.T) {
 }
 
 func TestListRunsAllSources(t *testing.T) {
+	t.Parallel()
 	created := time.Now().Add(-90 * time.Second)
 	started := metav1.NewTime(time.Now().Add(-30 * time.Second))
 	mk := func(name, source string, ann map[string]string, phase aiv1alpha1.ChainPhase) *aiv1alpha1.Chain {
@@ -785,6 +801,7 @@ func TestListRunsAllSources(t *testing.T) {
 }
 
 func TestListRunsAllSendsLabelSelector(t *testing.T) {
+	t.Parallel()
 	scheme := runtime.NewScheme()
 	_ = aiv1alpha1.AddToScheme(scheme)
 	run := templateChain("r-pickup", true)
@@ -818,6 +835,7 @@ func TestListRunsAllSendsLabelSelector(t *testing.T) {
 }
 
 func TestRerunRun(t *testing.T) {
+	t.Parallel()
 	e := newRunEnv(t, Options{}, true)
 	resp, out := e.do(t, http.MethodPost, "/v1/chains/digest/runs", testToken, map[string]any{"input": "original"})
 	if resp.StatusCode != http.StatusAccepted {
@@ -872,6 +890,7 @@ func TestRerunRun(t *testing.T) {
 }
 
 func TestRerunRunRejects(t *testing.T) {
+	t.Parallel()
 	e := newRunEnv(t, Options{}, true)
 	resp, out := e.do(t, http.MethodPost, "/v1/chains/digest/runs", testToken, map[string]any{})
 	if resp.StatusCode != http.StatusAccepted {
@@ -911,6 +930,7 @@ func TestRerunRunRejects(t *testing.T) {
 }
 
 func TestRerunRunWithoutTemplateLink(t *testing.T) {
+	t.Parallel()
 	e := newRunEnv(t, Options{}, true)
 	resp, out := e.do(t, http.MethodPost, "/v1/chains/digest/runs", testToken, map[string]any{})
 	if resp.StatusCode != http.StatusAccepted {
@@ -941,6 +961,7 @@ func TestRerunRunWithoutTemplateLink(t *testing.T) {
 }
 
 func TestRerunRunDisabled(t *testing.T) {
+	t.Parallel()
 	e := newRunEnv(t, Options{}, false)
 	if resp, _ := e.do(t, http.MethodPost, "/v1/runs/"+testNS+"/x/rerun", testToken, nil); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("disabled: %d", resp.StatusCode)
@@ -948,6 +969,7 @@ func TestRerunRunDisabled(t *testing.T) {
 }
 
 func TestMCPRerunRun(t *testing.T) {
+	t.Parallel()
 	e := newRunEnv(t, Options{}, true)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
