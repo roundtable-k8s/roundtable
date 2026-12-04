@@ -540,7 +540,7 @@ var openAPISchemas = obj{
 		"phase": str(""), "ready": boolean(""), "suspended": boolean(""), "roundTable": str(""),
 		"description": str("From the knight's agent card; omitted without a card."),
 		"skills":      obj{"type": "array", "items": obj{"type": "string"}, "description": "Skill ids from the knight's agent card."},
-		"card": obj{"type": []any{"object", "null"}, "description": "The agent card (docs/agent-cards.md); null when the knight has none."},
+		"card":        obj{"type": []any{"object", "null"}, "description": "The agent card (docs/agent-cards.md); null when the knight has none."},
 	}),
 	"DeadLetter": object([]string{"taskId", "knight", "state", "reason", "attempt", "updatedAt"}, obj{
 		"taskId": str(""), "table": str("RoundTable of the entry."), "knight": str(""),

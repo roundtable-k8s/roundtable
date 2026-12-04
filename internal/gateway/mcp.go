@@ -144,7 +144,7 @@ func NewMCPServer(svc *Service) *mcp.Server {
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
 
 	mcp.AddTool(s, &mcp.Tool{
-		Name:        "list_knights",
+		Name: "list_knights",
 		Description: "List the Round Table knights (agents) that can be invoked, with their domain, model, readiness and, from their agent card, a description and skill ids. " +
 			"Set load to include queued and in-flight task counts per knight. Use get_knight for a knight's full card (skill descriptions, tools). Neither wakes a suspended knight.",
 		Annotations: readOnly,
