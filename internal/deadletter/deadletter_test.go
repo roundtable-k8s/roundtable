@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -47,6 +48,8 @@ type env struct {
 	js  jetstream.JetStream
 	m   *Manager
 	cfg TableConfig
+	// barriers counts the results published by barrier.
+	barriers int
 }
 
 func runNATS(t *testing.T) *natsserver.Server {
@@ -71,6 +74,15 @@ func newEnv(t *testing.T) *env {
 // original is deleted from the tasks stream.
 func newEnvGrace(t *testing.T, grace time.Duration) *env {
 	t.Helper()
+	return newEnvTable(t, testTable, grace)
+}
+
+// newEnvTable is newEnvGrace for the given table name. Tests that assert on
+// the package-level metrics use a table of their own, so tests running in
+// parallel neither bump their counters nor reset their gauges (a stopping
+// watcher deletes its table's gauges).
+func newEnvTable(t *testing.T, table string, grace time.Duration) *env {
+	t.Helper()
 	ns := runNATS(t)
 	nc, err := nats.Connect(ns.ClientURL())
 	if err != nil {
@@ -87,7 +99,7 @@ func newEnvGrace(t *testing.T, grace time.Duration) *env {
 		}
 	}
 	e := &env{t: t, nc: nc, js: js, m: NewManager(logr.Discard()),
-		cfg: TableConfig{Table: testTable, Prefix: testPrefix, TasksStream: testTasks, LostGrace: grace}}
+		cfg: TableConfig{Table: table, Prefix: testPrefix, TasksStream: testTasks, LostGrace: grace}}
 	if err := e.m.Ensure(context.Background(), nc, "roundtable/"+testTable, e.cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -135,6 +147,9 @@ func (e *env) entries() []Entry {
 		if err := json.Unmarshal(m.Data, &en); err != nil {
 			e.t.Fatal(err)
 		}
+		if en.Knight == barrierKnight {
+			continue
+		}
 		out = append(out, en)
 	}
 	return out
@@ -146,7 +161,7 @@ func (e *env) record(taskID string) (Record, bool) {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	ent, err := kv.Get(context.Background(), Key(testTable, taskID))
+	ent, err := kv.Get(context.Background(), Key(e.cfg.Table, taskID))
 	if errors.Is(err, jetstream.ErrKeyNotFound) {
 		return Record{}, false
 	}
@@ -181,9 +196,36 @@ func eventually(t *testing.T, timeout time.Duration, what string, cond func() bo
 		if cond() {
 			return
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("timed out waiting for %s", what)
+}
+
+// barrierKnight is the knight of the results published by barrier.
+const barrierKnight = "barrier"
+
+// barrier publishes a failed result and waits for its record. The watcher
+// handles results in order on one subscription, so once the barrier's
+// record exists every result published before it has been handled: negative
+// checks need not sleep. Barrier entries are left out of e.entries().
+func (e *env) barrier() {
+	e.t.Helper()
+	e.barriers++
+	id := fmt.Sprintf("barrier-%d", e.barriers)
+	e.publishResult(map[string]any{"task_id": id, "knight": barrierKnight, "success": false, "error": "barrier"})
+	eventually(e.t, 5*time.Second, "barrier "+id, func() bool {
+		_, ok := e.record(id)
+		return ok
+	})
+}
+
+// advisoriesDone waits until the watcher has acked every advisory.
+func (e *env) advisoriesDone() {
+	e.t.Helper()
+	eventually(e.t, 10*time.Second, "advisories acked", func() bool {
+		ci, err := e.consumerInfo(AdvisoriesStreamName(testTasks), ConsumerName)
+		return err == nil && ci.NumAckPending == 0 && ci.NumPending == 0
+	})
 }
 
 // loseTask publishes task to the knight's subject, delivers it once to a
@@ -220,15 +262,17 @@ func (e *env) loseTaskWithHeader(knight string, task natspkg.TaskPayload, h nats
 }
 
 func TestLostTaskDeadLetteredWithoutKnightListening(t *testing.T) {
-	e := newEnv(t)
+	t.Parallel()
+	const table = "dev-lost-metrics"
+	e := newEnvTable(t, table, time.Second)
 	task := natspkg.TaskPayload{TaskID: "chain-x-step-1", ChainName: "x", StepName: "step", RunID: "r1", Task: "do it"}
-	before := testutil.ToFloat64(rtmetrics.TasksDeadLetteredTotal.WithLabelValues(testTable, "galahad", "lost"))
+	before := testutil.ToFloat64(rtmetrics.TasksDeadLetteredTotal.WithLabelValues(table, "galahad", "lost"))
 
 	e.loseTask("galahad", task)
 
 	eventually(t, 10*time.Second, "lost entry", func() bool { return len(e.entries()) == 1 })
 	got := e.entries()[0]
-	if got.Reason != ReasonLost || got.Knight != "galahad" || got.TaskID != task.TaskID || got.Table != testTable {
+	if got.Reason != ReasonLost || got.Knight != "galahad" || got.TaskID != task.TaskID || got.Table != table {
 		t.Fatalf("entry = %+v", got)
 	}
 	if got.Task == nil || got.Task.Task != "do it" || got.ChainName != "x" || got.StepName != "step" || got.RunID != "r1" {
@@ -244,25 +288,22 @@ func TestLostTaskDeadLetteredWithoutKnightListening(t *testing.T) {
 	if rec, ok := e.record(task.TaskID); !ok || rec.State != StateOpen || rec.Reason != ReasonLost {
 		t.Fatalf("record = %+v, %v", rec, ok)
 	}
-	if d := testutil.ToFloat64(rtmetrics.TasksDeadLetteredTotal.WithLabelValues(testTable, "galahad", "lost")) - before; d != 1 {
+	if d := testutil.ToFloat64(rtmetrics.TasksDeadLetteredTotal.WithLabelValues(table, "galahad", "lost")) - before; d != 1 {
 		t.Fatalf("dead-lettered counter delta = %v, want 1", d)
 	}
 	eventually(t, 5*time.Second, "open gauge", func() bool {
-		return testutil.ToFloat64(rtmetrics.DeadLettersOpen.WithLabelValues(testTable, "galahad")) == 1
+		return testutil.ToFloat64(rtmetrics.DeadLettersOpen.WithLabelValues(table, "galahad")) == 1
 	})
 	// The advisory was acked: nothing pending on the operator's consumer.
-	eventually(t, 5*time.Second, "advisory acked", func() bool {
-		ci, err := e.consumerInfo(AdvisoriesStreamName(testTasks), ConsumerName)
-		return err == nil && ci.NumAckPending == 0 && ci.NumPending == 0
-	})
+	e.advisoriesDone()
 	// Still exactly one entry.
-	time.Sleep(300 * time.Millisecond)
 	if n := len(e.entries()); n != 1 {
 		t.Fatalf("entries = %d, want 1", n)
 	}
 }
 
 func TestFailedResultDeadLettered(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.publishResult(map[string]any{
 		"task_id": "t-fail",
@@ -285,6 +326,7 @@ func TestFailedResultDeadLettered(t *testing.T) {
 }
 
 func TestLostAdvisoryAndKnightLostResultProduceOneEntry(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	task := natspkg.TaskPayload{TaskID: "t-both", Task: "work"}
 	// The knight's own watchLostTasks reports it first...
@@ -299,7 +341,8 @@ func TestLostAdvisoryAndKnightLostResultProduceOneEntry(t *testing.T) {
 		info, err := e.streamInfo(testTasks)
 		return err == nil && info.State.Msgs == 0
 	})
-	time.Sleep(300 * time.Millisecond)
+	e.advisoriesDone()
+	e.barrier()
 	entries := e.entries()
 	if len(entries) != 1 || entries[0].Reason != ReasonLost {
 		t.Fatalf("entries = %+v, want one lost entry", entries)
@@ -307,11 +350,12 @@ func TestLostAdvisoryAndKnightLostResultProduceOneEntry(t *testing.T) {
 }
 
 func TestLostAdvisoryFirstThenLostResultDedupedByMsgID(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.loseTask("galahad", natspkg.TaskPayload{TaskID: "t-adv-first", Task: "work"})
 	eventually(t, 10*time.Second, "advisory entry", func() bool { return len(e.entries()) == 1 })
 	e.publishResult(map[string]any{"task_id": "t-adv-first", "knight": "Galahad", "success": false, "lost": true, "error": "lost"})
-	time.Sleep(500 * time.Millisecond)
+	e.barrier()
 	if n := len(e.entries()); n != 1 {
 		t.Fatalf("entries = %d, want 1", n)
 	}
@@ -321,14 +365,16 @@ func TestLostAdvisoryFirstThenLostResultDedupedByMsgID(t *testing.T) {
 }
 
 func TestLaterSuccessResolvesEntry(t *testing.T) {
-	e := newEnv(t)
+	t.Parallel()
+	const table = "dev-resolve-metrics"
+	e := newEnvTable(t, table, time.Second)
 	e.publishResult(map[string]any{"task_id": "t-84", "knight": "Galahad", "success": false, "lost": true, "error": "lost"})
 	eventually(t, 5*time.Second, "open entry", func() bool {
 		r, ok := e.record("t-84")
 		return ok && r.State == StateOpen
 	})
 	eventually(t, 5*time.Second, "open gauge", func() bool {
-		return testutil.ToFloat64(rtmetrics.DeadLettersOpen.WithLabelValues(testTable, "galahad")) == 1
+		return testutil.ToFloat64(rtmetrics.DeadLettersOpen.WithLabelValues(table, "galahad")) == 1
 	})
 	e.publishResult(map[string]any{"task_id": "t-84", "knight": "Galahad", "success": true, "result": "done"})
 	eventually(t, 5*time.Second, "resolved entry", func() bool {
@@ -336,7 +382,7 @@ func TestLaterSuccessResolvesEntry(t *testing.T) {
 		return ok && r.State == StateResolved
 	})
 	eventually(t, 5*time.Second, "gauge back to 0", func() bool {
-		return testutil.ToFloat64(rtmetrics.DeadLettersOpen.WithLabelValues(testTable, "galahad")) == 0
+		return testutil.ToFloat64(rtmetrics.DeadLettersOpen.WithLabelValues(table, "galahad")) == 0
 	})
 	if n := len(e.entries()); n != 1 {
 		t.Fatalf("entries = %d, want 1 (resolving keeps the entry)", n)
@@ -347,6 +393,7 @@ func TestLaterSuccessResolvesEntry(t *testing.T) {
 // timeout entry once its PRs are queued, whether the timeout result was
 // captured before or arrives after.
 func TestResolveByCaller(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	e.publishResult(map[string]any{"task_id": "t-merge", "knight": "Galahad", "success": false, "error": "Task timed out after 3600s"})
@@ -382,16 +429,18 @@ func TestResolveByCaller(t *testing.T) {
 }
 
 func TestSuccessResultsAreNotDeadLettered(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.publishResult(map[string]any{"task_id": "t-ok", "knight": "Galahad", "success": true, "result": "ok"})
 	e.publishResult(map[string]any{"taskId": "t-ok2", "output": "ok"})
-	time.Sleep(300 * time.Millisecond)
+	e.barrier()
 	if n := len(e.entries()); n != 0 {
 		t.Fatalf("entries = %d, want 0", n)
 	}
 }
 
 func TestLostAdvisoryForVanishedTask(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	w := e.m.watchers["roundtable/"+testTable]
 	adv, _ := json.Marshal(advisory{Stream: testTasks, Consumer: "Tristan-consumer", StreamSeq: 42, Deliveries: 1})
@@ -409,6 +458,7 @@ func TestLostAdvisoryForVanishedTask(t *testing.T) {
 }
 
 func TestEnsureIsIdempotentAndUpdatesMaxAge(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	w := e.m.watchers["roundtable/"+testTable]
 	if err := e.m.Ensure(context.Background(), e.nc, "roundtable/"+testTable, e.cfg); err != nil {
@@ -439,6 +489,7 @@ func TestEnsureIsIdempotentAndUpdatesMaxAge(t *testing.T) {
 }
 
 func TestEnsureConsumerFixesDrift(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	stream := AdvisoriesStreamName(testTasks)
 	cons, err := e.js.Consumer(context.Background(), stream, ConsumerName)
@@ -463,6 +514,7 @@ func TestEnsureConsumerFixesDrift(t *testing.T) {
 }
 
 func TestResultClassification(t *testing.T) {
+	t.Parallel()
 	f := false
 	cases := []struct {
 		r    result
@@ -485,6 +537,7 @@ func TestResultClassification(t *testing.T) {
 }
 
 func TestNamesAndTokens(t *testing.T) {
+	t.Parallel()
 	if got := Subject("p", "Galahad", "a b.c..d"); got != "p.dlq.Galahad.a_b.c._.d" {
 		t.Errorf("Subject = %q", got)
 	}
@@ -511,6 +564,7 @@ func (e *env) tasksMsgs() uint64 {
 // The original must stay readable so the knights' own lost report (which
 // loads it on the same advisory) still works.
 func TestLostTaskKeptDuringGraceThenDeleted(t *testing.T) {
+	t.Parallel()
 	e := newEnvGrace(t, 3*time.Second)
 	e.loseTask("tristan", natspkg.TaskPayload{TaskID: "t-grace", Task: "work"})
 	eventually(t, 10*time.Second, "entry", func() bool { return len(e.entries()) == 1 })
@@ -524,9 +578,11 @@ func TestLostTaskKeptDuringGraceThenDeleted(t *testing.T) {
 }
 
 func TestLostTaskDeletedOnceKnightReportedLost(t *testing.T) {
+	t.Parallel()
 	e := newEnvGrace(t, time.Hour)
 	e.loseTask("galahad", natspkg.TaskPayload{TaskID: "t-reported", Task: "work"})
 	eventually(t, 10*time.Second, "entry", func() bool { return len(e.entries()) == 1 })
+	// Negative check: the original must survive the advisory's handling.
 	time.Sleep(300 * time.Millisecond)
 	if n := e.tasksMsgs(); n != 1 {
 		t.Fatalf("original deleted before the knight reported (msgs=%d)", n)
@@ -539,6 +595,7 @@ func TestLostTaskDeletedOnceKnightReportedLost(t *testing.T) {
 }
 
 func TestStopAllContextNoWatchers(t *testing.T) {
+	t.Parallel()
 	m := NewManager(logr.Discard())
 	if err := m.StopAllContext(context.Background()); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -546,6 +603,7 @@ func TestStopAllContextNoWatchers(t *testing.T) {
 }
 
 func TestStopAllContextTimesOut(t *testing.T) {
+	t.Parallel()
 	m := NewManager(logr.Discard())
 	// A watcher whose loop ignores cancellation: stop blocks on wg.Wait.
 	w := &watcher{cancel: func() {}}
@@ -566,6 +624,7 @@ func TestStopAllContextTimesOut(t *testing.T) {
 }
 
 func TestTraceIDFromHeaders(t *testing.T) {
+	t.Parallel()
 	const tid = "4bf92f3577b34da6a3ce929d0e0e4736"
 	for name, tc := range map[string]struct{ tp, want string }{
 		"valid":        {"00-" + tid + "-00f067aa0ba902b7-01", tid},
@@ -593,6 +652,7 @@ func TestTraceIDFromHeaders(t *testing.T) {
 }
 
 func TestLostTaskCapturesTraceID(t *testing.T) {
+	t.Parallel()
 	const tid = "4bf92f3577b34da6a3ce929d0e0e4736"
 	for name, tc := range map[string]struct{ tp, want string }{
 		"valid":     {"00-" + tid + "-00f067aa0ba902b7-01", tid},
@@ -600,6 +660,7 @@ func TestLostTaskCapturesTraceID(t *testing.T) {
 		"absent":    {"", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			e := newEnv(t)
 			h := nats.Header{}
 			if tc.tp != "" {
@@ -618,6 +679,7 @@ func TestLostTaskCapturesTraceID(t *testing.T) {
 // announced once on the table's events stream (#1157), and that a success
 // result announces nothing.
 func TestDeadLetterPublishesOneEvent(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	if _, err := e.js.CreateStream(context.Background(), jetstream.StreamConfig{
 		Name: "rt_dev_events", Subjects: []string{natspkg.EventsStreamSubject(testPrefix)},
@@ -640,6 +702,9 @@ func TestDeadLetterPublishesOneEvent(t *testing.T) {
 			if err != nil {
 				continue
 			}
+			if m.Subject == natspkg.DeadLetterEventSubject(testPrefix, barrierKnight) {
+				continue
+			}
 			if m.Subject != natspkg.DeadLetterEventSubject(testPrefix, "percival") {
 				t.Fatalf("event subject = %q", m.Subject)
 			}
@@ -660,7 +725,7 @@ func TestDeadLetterPublishesOneEvent(t *testing.T) {
 	eventually(t, 5*time.Second, "dead-letter event", func() bool { return len(events()) == 1 })
 	// The same failed result again is the same attempt: no second event.
 	e.publishResult(map[string]any{"task_id": "t-ev", "knight": "Percival", "success": false, "error": "tests failed"})
-	time.Sleep(300 * time.Millisecond)
+	e.barrier()
 	got := events()
 	if len(got) != 1 {
 		t.Fatalf("events = %d, want 1", len(got))
