@@ -39,12 +39,18 @@ jobs:
           echo "Successful merge_group runs for $SHA: $n"
           if [ "$n" -gt 0 ]; then echo "tested=true" >> "$GITHUB_OUTPUT"; else echo "tested=false" >> "$GITHUB_OUTPUT"; fi
 
-  build:
+  # Unit tests, generation checks, vet and build: everything except the envtest
+  # packages, which run in parallel in the envtest job.
+  unit:
     needs: queue-tested
     if: ${{ !cancelled() && needs.queue-tested.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-go@v6
         with:
@@ -69,18 +75,74 @@ jobs:
       - name: Build
         run: go build -o bin/manager cmd/main.go
 
+      # Some unit packages (internal/gateway's TestSnapshotPolicy) also start envtest.
       - name: Setup envtest
         run: |
           make setup-envtest
           ENVTEST_ASSETS=$(make -s print-envtest-assets)
-          echo "KUBEBUILDER_ASSETS=${ENVTEST_ASSETS}" >> $GITHUB_ENV
+          echo "KUBEBUILDER_ASSETS=${ENVTEST_ASSETS}" >> "$GITHUB_ENV"
 
       # TestSnapshotPolicy renders the chart with helm and fails in CI without it.
       - uses: azure/setup-helm@v5
 
       # -race: flaky tests only surfaced in the merge queue before (#253).
       - name: Test
-        run: go test -race ./... -coverprofile cover.out
+        run: |
+          mapfile -t pkgs < <(go list ./... | grep -v -E '/internal/controller(/sandboxenvtest)?$')
+          go test -race "${pkgs[@]}" -coverprofile cover.out
+
+  # The envtest packages. internal/controller's Ginkgo suite was ~9 of CI's
+  # ~10 test minutes run serially, mostly waiting on the API server (#1190).
+  # `ginkgo -p` spreads its specs over 4 processes; each process runs
+  # BeforeSuite and starts its own envtest API server, so specs in different
+  # processes share nothing. The package's plain Go tests run in their own step.
+  envtest:
+    needs: queue-tested
+    if: ${{ !cancelled() && needs.queue-tested.outputs.tested != 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Setup envtest
+        run: |
+          make setup-envtest
+          ENVTEST_ASSETS=$(make -s print-envtest-assets)
+          echo "KUBEBUILDER_ASSETS=${ENVTEST_ASSETS}" >> "$GITHUB_ENV"
+
+      - uses: azure/setup-helm@v5
+
+      # The Ginkgo CLI at the version go.mod pins.
+      - name: Controller suite (Ginkgo, 4 processes)
+        run: go run github.com/onsi/ginkgo/v2/ginkgo -p --procs=4 --race ./internal/controller/
+
+      - name: Controller plain tests and sandboxenvtest
+        run: go test -race -skip '^TestControllers$' ./internal/controller/ ./internal/controller/sandboxenvtest/
+
+  # The required check (ruleset protect-main) keeps the name "build": it passes
+  # only when unit and envtest both pass, and is skipped exactly when they are
+  # (a commit the merge queue already tested).
+  build:
+    needs: [queue-tested, unit, envtest]
+    if: ${{ !cancelled() && needs.queue-tested.outputs.tested != 'true' }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Unit and envtest passed
+        env:
+          UNIT: ${{ needs.unit.result }}
+          ENVTEST: ${{ needs.envtest.result }}
+        run: |
+          echo "unit=$UNIT envtest=$ENVTEST"
+          [ "$UNIT" = success ] && [ "$ENVTEST" = success ]
 
   # Runs on PRs and in the merge queue: the chart's pipeline template drifted
   # from the CRDs once because only the main-branch helm job touched the chart.
