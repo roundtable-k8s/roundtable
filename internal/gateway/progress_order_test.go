@@ -73,6 +73,7 @@ func (b *hookBus) Publish(ctx context.Context, subject string, p natspkg.TaskPay
 }
 
 func TestInvokeProgressSeesActivityPublishedRightAfterPublish(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	bus := &hookBus{Bus: e.svc.Bus}
 	bus.afterPublish = func(_ string, p natspkg.TaskPayload) {
@@ -106,6 +107,7 @@ func TestInvokeProgressSeesActivityPublishedRightAfterPublish(t *testing.T) {
 }
 
 func TestInvokeFailedPublishClosesProgressPump(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	bus := &hookBus{Bus: e.svc.Bus, publishErr: errors.New("no stream")}
 	e.svc.Bus = bus
@@ -119,6 +121,7 @@ func TestInvokeFailedPublishClosesProgressPump(t *testing.T) {
 }
 
 func TestFollowStepActivityAlreadyFollowedSkipsReads(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	var gets atomic.Int64
 	base := e.svc.Resolver.Client.(client.WithWatch)
@@ -148,6 +151,7 @@ func TestFollowStepActivityAlreadyFollowedSkipsReads(t *testing.T) {
 }
 
 func TestInvokeReplayWaitsForResult(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	zero, wait := 0, 10
 	first, err := e.svc.Invoke(context.Background(), "operator", InvokeRequest{Task: "hold", TimeoutSeconds: &zero, IdempotencyKey: "w"})
@@ -168,6 +172,7 @@ func TestInvokeReplayWaitsForResult(t *testing.T) {
 }
 
 func TestInvokeStaleOrphanKeyIsReplaced(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	req := InvokeRequest{Task: "hello", IdempotencyKey: "o"}
 	key := idempotencyPrefix + idempotencyHash(testNS, "operator", "o")
@@ -196,6 +201,7 @@ func TestInvokeStaleOrphanKeyIsReplaced(t *testing.T) {
 }
 
 func TestInvokePublishFailureReleasesKey(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	bus := &hookBus{Bus: e.svc.Bus, publishErr: errors.New("no stream")}
 	e.svc.Bus = bus
@@ -214,6 +220,7 @@ func TestInvokePublishFailureReleasesKey(t *testing.T) {
 }
 
 func TestInvokeReplayWaitCountsAgainstMaxInFlight(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{MaxInFlight: 1})
 	zero, wait := 0, 10
 	first, err := e.svc.Invoke(context.Background(), "operator", InvokeRequest{Task: "hold", TimeoutSeconds: &zero, IdempotencyKey: "m"})
@@ -232,6 +239,7 @@ func TestInvokeReplayWaitCountsAgainstMaxInFlight(t *testing.T) {
 }
 
 func TestStaleIdempotencyDeleteKeepsNewerEntry(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, Options{})
 	ctx := context.Background()
 	req := InvokeRequest{Task: "hello", IdempotencyKey: "s"}

@@ -83,6 +83,7 @@ func TestNATSBusDiscardRemovesLateResult(t *testing.T) {
 }
 
 func TestNATSBusRoundTrip(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	ns := runNATS(t)
 	nc, err := nats.Connect(ns.ClientURL())
@@ -182,6 +183,7 @@ func TestNATSBusRoundTrip(t *testing.T) {
 }
 
 func TestNATSBusDeadLetters(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	ns := runNATS(t)
 	nc, err := nats.Connect(ns.ClientURL())
@@ -274,6 +276,7 @@ func newListTestBus(t *testing.T, bucket string) (*NATSBus, *nats.Conn) {
 }
 
 func TestNATSBusListRecords(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	bus, _ := newListTestBus(t, "bus_list_test")
 
@@ -314,6 +317,7 @@ func TestNATSBusListRecords(t *testing.T) {
 
 // A record that expires from the bucket is gone from the next listing.
 func TestNATSBusListRecordsExpiry(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	ns := runNATS(t)
 	nc, err := nats.Connect(ns.ClientURL())
@@ -343,13 +347,14 @@ func TestNATSBusListRecordsExpiry(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("expired record still listed")
 		}
-		time.Sleep(200 * time.Millisecond)
+		time.Sleep(50 * time.Millisecond)
 	}
 }
 
 // Listing costs a constant number of client requests, however many records
 // the bucket holds.
 func TestNATSBusListRecordsRequestCount(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	bus, nc := newListTestBus(t, "bus_count_test")
 	measure := func() uint64 {
@@ -376,6 +381,7 @@ func TestNATSBusListRecordsRequestCount(t *testing.T) {
 }
 
 func TestNATSBusDeadLetterRecordsWatch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	bus, _ := newListTestBus(t, "bus_dlw_test")
 	got, err := bus.DeadLetterRecords(ctx)
@@ -404,6 +410,7 @@ func TestNATSBusDeadLetterRecordsWatch(t *testing.T) {
 }
 
 func TestNATSBusStreamCacheDroppedWhenStreamGone(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	bus, _ := newListTestBus(t, "bus_cache_test")
 	if _, err := bus.js.CreateStream(ctx, jetstream.StreamConfig{Name: "cache_s", Subjects: []string{"cache.>"}}); err != nil {
@@ -429,6 +436,7 @@ func TestNATSBusStreamCacheDroppedWhenStreamGone(t *testing.T) {
 // A stream recreated under the same name with another retention: the next
 // Discard acts on the live retention, not the cached handle's.
 func TestNATSBusDiscardRefreshesStaleHandle(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	bus, _ := newListTestBus(t, "bus_stale_test")
 	cfg := jetstream.StreamConfig{Name: "stale_s", Subjects: []string{"stale.>"}, Retention: jetstream.LimitsPolicy}
@@ -478,6 +486,7 @@ func TestNATSBusDiscardRefreshesStaleHandle(t *testing.T) {
 
 // A DeleteMsg failure drops the cached handle.
 func TestNATSBusDiscardDropsHandleOnDeleteError(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	bus, _ := newListTestBus(t, "bus_delerr_test")
 	st, err := bus.js.CreateStream(ctx, jetstream.StreamConfig{Name: "delerr_s", Subjects: []string{"delerr.>"}, Retention: jetstream.WorkQueuePolicy})

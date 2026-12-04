@@ -82,6 +82,7 @@ func (e *hookEnv) fire(t *testing.T, path, token, body string) (*http.Response, 
 }
 
 func TestFireTrigger(t *testing.T) {
+	t.Parallel()
 	e := newHookEnv(t, HookOptions{}, true, hookOtherNS)
 	tk := withFireServiceAccounts(e)
 	path := "/v1/triggers/" + testNS + "/nightly/fire"
@@ -176,6 +177,7 @@ func TestFireTrigger(t *testing.T) {
 }
 
 func TestFireTriggerDisabledWithHooks(t *testing.T) {
+	t.Parallel()
 	e := newHookEnv(t, HookOptions{}, false)
 	if resp, body := e.fire(t, "/v1/triggers/"+testNS+"/nightly/fire", testToken, ""); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("hooks disabled: %d %v", resp.StatusCode, body)
@@ -183,6 +185,7 @@ func TestFireTriggerDisabledWithHooks(t *testing.T) {
 }
 
 func TestScheduleFiringKey(t *testing.T) {
+	t.Parallel()
 	a := time.Date(2026, 11, 25, 2, 0, 0, 0, time.UTC)
 	b := time.Date(2026, 11, 25, 3, 0, 59, 0, time.FixedZone("CET", 3600))
 	if ScheduleFiringKey(a) != ScheduleFiringKey(b) || ScheduleFiringKey(a) != "2026-11-25T02:00:00Z" {

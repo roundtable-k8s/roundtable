@@ -155,6 +155,7 @@ func (e *actionEnv) playTrigger(t *testing.T, name, skipReason string) {
 }
 
 func TestSuspendResumeGitManagedSchedule(t *testing.T) {
+	t.Parallel()
 	e := newActionEnv(t, true)
 	base := "/v1/schedules/" + testNS + "/git-digest"
 	before := e.trigger(t, "git-digest")
@@ -189,6 +190,7 @@ func TestSuspendResumeGitManagedSchedule(t *testing.T) {
 }
 
 func TestResumeKeepsSpecSuspend(t *testing.T) {
+	t.Parallel()
 	e := newActionEnv(t, true)
 	base := "/v1/schedules/" + testNS + "/suspended"
 	if resp, out := e.do(t, http.MethodPost, base+"/suspend", testToken, nil); resp.StatusCode != http.StatusOK ||
@@ -206,6 +208,7 @@ func TestResumeKeepsSpecSuspend(t *testing.T) {
 }
 
 func TestRunGitManagedSchedule(t *testing.T) {
+	t.Parallel()
 	e := newActionEnv(t, true)
 	go e.playTrigger(t, "git-digest", "")
 	resp, out := e.do(t, http.MethodPost, "/v1/schedules/"+testNS+"/git-digest/run", testToken, nil)
@@ -288,6 +291,7 @@ func TestRunKnightSchedule(t *testing.T) {
 }
 
 func TestRunMissionSchedule(t *testing.T) {
+	t.Parallel()
 	e := newActionEnv(t, true)
 	go e.playTrigger(t, "mission-digest", "")
 	resp, out := e.do(t, http.MethodPost, "/v1/schedules/"+testNS+"/mission-digest/run", testToken, nil)
@@ -302,6 +306,7 @@ func TestRunMissionSchedule(t *testing.T) {
 // A Chain run of a schedule named "invoke-..." has a name starting with the
 // task ID prefix; its Location must still be the run route.
 func TestRunChainScheduleLocationIgnoresNamePrefix(t *testing.T) {
+	t.Parallel()
 	e := newActionEnv(t, true)
 	go e.playTrigger(t, "invoke-digest", "")
 	resp, out := e.do(t, http.MethodPost, "/v1/schedules/"+testNS+"/invoke-digest/run", testToken, nil)
@@ -315,6 +320,7 @@ func TestRunChainScheduleLocationIgnoresNamePrefix(t *testing.T) {
 }
 
 func TestRunScheduleSkipped(t *testing.T) {
+	t.Parallel()
 	e := newActionEnv(t, true)
 	go e.playTrigger(t, "git-digest", "concurrency Forbid: run x is active")
 	resp, out := e.do(t, http.MethodPost, "/v1/schedules/"+testNS+"/git-digest/run", testToken, nil)
@@ -328,6 +334,7 @@ func TestRunScheduleSkipped(t *testing.T) {
 }
 
 func TestScheduleActionsNotFound(t *testing.T) {
+	t.Parallel()
 	e := newActionEnv(t, true)
 	for _, name := range []string{"nope", "events"} {
 		for _, action := range []string{"suspend", "resume", "run"} {
@@ -355,6 +362,7 @@ func TestScheduleActionsNotFound(t *testing.T) {
 }
 
 func TestScheduleActionsDisabled(t *testing.T) {
+	t.Parallel()
 	e := newActionEnv(t, false)
 	for _, action := range []string{"suspend", "resume", "run"} {
 		resp, _ := e.do(t, http.MethodPost, "/v1/schedules/"+testNS+"/git-digest/"+action, testToken, nil)
@@ -391,6 +399,7 @@ func names(v any) []string {
 }
 
 func TestSuspendResumeTableSchedules(t *testing.T) {
+	t.Parallel()
 	e := newActionEnv(t, true)
 	e.addTableTriggers(t)
 	body := map[string]any{"table": "knights"}
@@ -428,6 +437,7 @@ func TestSuspendResumeTableSchedules(t *testing.T) {
 }
 
 func TestResumeTableSchedulesKeepsSpecSuspend(t *testing.T) {
+	t.Parallel()
 	e := newActionEnv(t, true)
 	e.addTableTriggers(t)
 	ctx := context.Background()
@@ -455,6 +465,7 @@ func TestResumeTableSchedulesKeepsSpecSuspend(t *testing.T) {
 }
 
 func TestTableSchedulesRequiresTable(t *testing.T) {
+	t.Parallel()
 	e := newActionEnv(t, true)
 	resp, out := e.do(t, http.MethodPost, "/v1/schedules/suspend", testToken, map[string]any{})
 	if resp.StatusCode != http.StatusBadRequest {
@@ -485,6 +496,7 @@ func (c *countingClient) Patch(ctx context.Context, obj client.Object, p client.
 }
 
 func TestTableSuspendReadsEachScheduleOnce(t *testing.T) {
+	t.Parallel()
 	e := newActionEnv(t, true)
 	e.addTableTriggers(t)
 	cc := &countingClient{Client: e.k8s}
@@ -507,6 +519,7 @@ func TestTableSuspendReadsEachScheduleOnce(t *testing.T) {
 }
 
 func TestTableSchedulesFailedPath(t *testing.T) {
+	t.Parallel()
 	for _, suspend := range []bool{true, false} {
 		e := newActionEnv(t, true)
 		e.addTableTriggers(t)

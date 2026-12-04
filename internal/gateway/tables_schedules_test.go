@@ -53,6 +53,7 @@ func knightTarget(n string) aiv1alpha1.TriggerTarget {
 }
 
 func TestTableGrantsSchedules(t *testing.T) {
+	t.Parallel()
 	svc := newTableService(t)
 	svc.ScheduleReader = svc.Schedules
 	ctx := context.Background()
@@ -169,6 +170,7 @@ func (b *dlBus) DeadLetterEntry(_ context.Context, subject string) (*deadletter.
 }
 
 func TestTableGrantsDeadLetters(t *testing.T) {
+	t.Parallel()
 	svc := newTableService(t)
 	dl := &dlBus{tableBus: svc.Bus.(*tableBus), entries: map[string]*deadletter.Entry{}}
 	for key, table := range map[string]string{

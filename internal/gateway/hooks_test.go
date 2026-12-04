@@ -212,6 +212,7 @@ func sign(key string, body []byte) string {
 }
 
 func TestHookBearer(t *testing.T) {
+	t.Parallel()
 	e := newHookEnv(t, HookOptions{}, true)
 	body := []byte(`{"alerts":[{"status":"firing"}]}`)
 	path := "/v1/hooks/" + testNS + "/alerts"
@@ -265,6 +266,7 @@ func TestHookBearer(t *testing.T) {
 }
 
 func TestHookHMAC(t *testing.T) {
+	t.Parallel()
 	e := newHookEnv(t, HookOptions{}, true)
 	body := []byte(`{"involvedObject":{"kind":"Kustomization"},"severity":"error"}`)
 	path := "/v1/hooks/" + testNS + "/signed"
@@ -298,6 +300,7 @@ func TestHookHMAC(t *testing.T) {
 }
 
 func TestHookOversizeBody(t *testing.T) {
+	t.Parallel()
 	e := newHookEnv(t, HookOptions{MaxBodyBytes: 64}, true)
 	body := bytes.Repeat([]byte("x"), 65)
 	resp, out := e.post(t, "/v1/hooks/"+testNS+"/alerts", body, map[string]string{"Authorization": "Bearer " + hookBearer})
@@ -310,6 +313,7 @@ func TestHookOversizeBody(t *testing.T) {
 }
 
 func TestHookDuplicateDeliveryPublishesOnce(t *testing.T) {
+	t.Parallel()
 	e := newHookEnv(t, HookOptions{}, true)
 	path := "/v1/hooks/" + testNS + "/alerts"
 	for _, idHeader := range []string{"X-GitHub-Delivery", "Ce-Id", "Idempotency-Key"} {
@@ -342,6 +346,7 @@ func TestHookDuplicateDeliveryPublishesOnce(t *testing.T) {
 }
 
 func TestHookNotFoundLooksTheSame(t *testing.T) {
+	t.Parallel()
 	e := newHookEnv(t, HookOptions{}, true)
 	h := map[string]string{"Authorization": "Bearer " + hookBearer}
 	paths := []string{
@@ -371,6 +376,7 @@ func TestHookNotFoundLooksTheSame(t *testing.T) {
 }
 
 func TestHookAllowedNamespace(t *testing.T) {
+	t.Parallel()
 	e := newHookEnv(t, HookOptions{}, true, hookOtherNS)
 	resp, out := e.post(t, "/v1/hooks/"+hookOtherNS+"/alerts", []byte(`{}`), map[string]string{"Authorization": "Bearer " + hookBearer})
 	if resp.StatusCode != http.StatusAccepted || out["subject"] != natspkg.WebhookEventSubject(prefix, hookOtherNS, "alerts") {
@@ -379,6 +385,7 @@ func TestHookAllowedNamespace(t *testing.T) {
 }
 
 func TestHookUnlabelledSecretIsRefused(t *testing.T) {
+	t.Parallel()
 	e := newHookEnv(t, HookOptions{}, true)
 	resp, out := e.post(t, "/v1/hooks/"+testNS+"/unlabelled", []byte(`{}`), map[string]string{"Authorization": "Bearer " + hookBearer})
 	if resp.StatusCode != http.StatusUnauthorized {
@@ -387,6 +394,7 @@ func TestHookUnlabelledSecretIsRefused(t *testing.T) {
 }
 
 func TestHookRateLimit(t *testing.T) {
+	t.Parallel()
 	e := newHookEnv(t, HookOptions{Rate: 0.001, Burst: 2}, true)
 	h := map[string]string{"Authorization": "Bearer " + hookBearer}
 	for i := range 2 {
@@ -406,6 +414,7 @@ func TestHookRateLimit(t *testing.T) {
 }
 
 func TestHooksDisabledNeedGatewayAuth(t *testing.T) {
+	t.Parallel()
 	e := newHookEnv(t, HookOptions{}, false)
 	resp, out := e.post(t, "/v1/hooks/"+testNS+"/alerts", []byte(`{}`), map[string]string{"Authorization": "Bearer " + hookBearer})
 	if resp.StatusCode != http.StatusUnauthorized {
@@ -427,6 +436,7 @@ func (r errReader) Get(ctx context.Context, key client.ObjectKey, obj client.Obj
 }
 
 func TestHookCredentialReadErrors(t *testing.T) {
+	t.Parallel()
 	secretGR := schema.GroupResource{Resource: "secrets"}
 	for name, tc := range map[string]struct {
 		err  error
@@ -466,6 +476,7 @@ func TestHookCredentialReadErrors(t *testing.T) {
 // same 401 and headers as a wrong token, so the body does not tell a sender
 // that the Trigger is misconfigured.
 func TestHookShortCredentialLooksLikeBadToken(t *testing.T) {
+	t.Parallel()
 	e := newHookEnv(t, HookOptions{}, true)
 	auth := map[string]string{"Authorization": "Bearer too-short"}
 	badResp, badOut := e.post(t, "/v1/hooks/"+testNS+"/alerts", []byte(`{}`), auth)
@@ -484,6 +495,7 @@ func TestHookShortCredentialLooksLikeBadToken(t *testing.T) {
 // The short credential is refused like a bad one, but the operator's log says
 // why: the secret key is shorter than minTokenLength.
 func TestHookShortCredentialLogsReason(t *testing.T) {
+	t.Parallel()
 	e := newHookEnv(t, HookOptions{}, true)
 	var reasons []string
 	e.svc.Log = funcr.New(func(_, args string) { reasons = append(reasons, args) }, funcr.Options{})
@@ -516,6 +528,7 @@ func (r countingReader) Get(ctx context.Context, key client.ObjectKey, obj clien
 // hookMissTTL reads the API once; a found Trigger is read on every request;
 // after the window the unknown name is read again.
 func TestHookNegativeCache(t *testing.T) {
+	t.Parallel()
 	e := newHookEnv(t, HookOptions{}, true)
 	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	e.svc.now = func() time.Time { return clock }
@@ -556,6 +569,7 @@ func TestHookNegativeCache(t *testing.T) {
 // The webhook request's table label follows the target chain's table, like
 // the controller's trigger metrics, before the Trigger's own roundTableRef.
 func TestHookTablePrefersTargetChain(t *testing.T) {
+	t.Parallel()
 	e := newHookEnv(t, HookOptions{}, true)
 	trg := hookTrigger(testNS, "alerts", aiv1alpha1.TriggerWebhookAuth{})
 	trg.Spec.Target.ChainRef.Name = "tabled"
@@ -647,6 +661,7 @@ func (r chainFailer) Get(ctx context.Context, key client.ObjectKey, obj client.O
 // A transient Chain Get failure answers with the Trigger's own table for this
 // request only; the next request resolves the target and gets its table.
 func TestHookTableTransientFailureNotCached(t *testing.T) {
+	t.Parallel()
 	e := newHookEnv(t, HookOptions{}, true)
 	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	e.svc.now = func() time.Time { return clock }

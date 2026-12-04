@@ -60,6 +60,7 @@ func mcpToolNames(ctx context.Context, t *testing.T, cs *mcp.ClientSession) map[
 }
 
 func TestMCPScheduleToolsListedOnlyWhenEnabled(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	schedTools := []string{"list_schedules", "get_schedule", "schedule_next_runs", "suspend_schedule", "resume_schedule", "run_schedule"}
@@ -93,6 +94,7 @@ func TestMCPScheduleToolsListedOnlyWhenEnabled(t *testing.T) {
 }
 
 func TestMCPSchedules(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	e := newActionEnv(t, true)
@@ -153,6 +155,7 @@ func mcpText(res *mcp.CallToolResult) string {
 }
 
 func TestMCPScheduleRuns(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	done := scheduleT0.Add(time.Minute)
@@ -222,6 +225,7 @@ func TestMCPScheduleRuns(t *testing.T) {
 }
 
 func TestMCPTableScheduleTools(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	e := newActionEnv(t, true)

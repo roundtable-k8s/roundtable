@@ -11,6 +11,7 @@ import (
 const testTraceID = "4bf92f3577b34da6a3ce929d0e0e4736"
 
 func TestValidTraceID(t *testing.T) {
+	t.Parallel()
 	for id, want := range map[string]string{
 		testTraceID:                         testTraceID,
 		"":                                  "",
@@ -28,6 +29,7 @@ func TestValidTraceID(t *testing.T) {
 }
 
 func TestTraceIDOnRecords(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		in   string
 		want string
@@ -61,6 +63,7 @@ func TestTraceIDOnRecords(t *testing.T) {
 // A pending run's status is left over from the previous run, so its trace ID
 // must not be shown.
 func TestTraceIDPendingRunOmitted(t *testing.T) {
+	t.Parallel()
 	c := &aiv1alpha1.Chain{}
 	c.Annotations = map[string]string{aiv1alpha1.AnnotationChainRun: "new"}
 	c.Status.Phase = aiv1alpha1.ChainPhaseSucceeded

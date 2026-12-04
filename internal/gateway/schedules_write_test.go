@@ -111,6 +111,7 @@ func writeTestTrigger(name string, labels, annotations map[string]string) *aiv1a
 }
 
 func TestCreateSchedule(t *testing.T) {
+	t.Parallel()
 	e := newScheduleWriteEnv(t, true, nil)
 	body := map[string]any{"name": "morning-digest", "spec": scheduleSpec("0 7 * * 1-5", "Europe/Berlin", "digest")}
 	body["spec"].(map[string]any)["roundTableRef"] = map[string]any{"name": "dev"}
@@ -148,6 +149,7 @@ func TestCreateSchedule(t *testing.T) {
 }
 
 func TestCreateScheduleValidation(t *testing.T) {
+	t.Parallel()
 	e := newScheduleWriteEnv(t, true, nil)
 	spec := func(mut func(map[string]any)) map[string]any {
 		s := scheduleSpec("0 7 * * *", "", "digest")
@@ -234,6 +236,7 @@ func testKnight(name, table string) *aiv1alpha1.Knight {
 }
 
 func TestCreateScheduleKnightTarget(t *testing.T) {
+	t.Parallel()
 	e := newScheduleWriteEnv(t, true, nil, testKnight("galahad", "dev"), testKnight("loner", ""))
 	resp, out := e.do(t, http.MethodPost, "/v1/schedules", testToken, map[string]any{
 		"name": "nightly", "spec": knightSpec("galahad", "Run {{ .Trigger.Name }}"),
@@ -298,6 +301,7 @@ func missionSpec(objective string) map[string]any {
 }
 
 func TestCreateScheduleMissionTarget(t *testing.T) {
+	t.Parallel()
 	e := newScheduleWriteEnv(t, true, nil)
 	resp, out := e.do(t, http.MethodPost, "/v1/schedules", testToken, map[string]any{
 		"name": "weekly", "spec": missionSpec("Review {{ .Trigger.Name }}"),
@@ -359,6 +363,7 @@ func TestCreateScheduleMissionTarget(t *testing.T) {
 }
 
 func TestCreateScheduleAPIServerValidation(t *testing.T) {
+	t.Parallel()
 	funcs := &interceptor.Funcs{
 		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
 			return apierrors.NewInvalid(schema.GroupKind{Group: "ai.roundtable.io", Kind: "Trigger"}, obj.GetName(),
@@ -377,6 +382,7 @@ func TestCreateScheduleAPIServerValidation(t *testing.T) {
 }
 
 func TestReplaceSchedule(t *testing.T) {
+	t.Parallel()
 	existing := writeTestTrigger("nightly", map[string]string{labelManagedBy: managedByGateway, "team": "a"}, nil)
 	e := newScheduleWriteEnv(t, true, nil, existing)
 
@@ -419,6 +425,7 @@ func TestReplaceSchedule(t *testing.T) {
 }
 
 func TestReplaceScheduleNonSchedule(t *testing.T) {
+	t.Parallel()
 	nats := &aiv1alpha1.Trigger{
 		ObjectMeta: metav1.ObjectMeta{Name: "on-deploy", Namespace: testNS},
 		Spec: aiv1alpha1.TriggerSpec{
@@ -443,6 +450,7 @@ func TestReplaceScheduleNonSchedule(t *testing.T) {
 }
 
 func TestDeleteSchedule(t *testing.T) {
+	t.Parallel()
 	e := newScheduleWriteEnv(t, true, nil,
 		writeTestTrigger("nightly", map[string]string{labelManagedBy: managedByGateway}, nil),
 		writeTestTrigger("by-hand", nil, nil))
@@ -463,6 +471,7 @@ func TestDeleteSchedule(t *testing.T) {
 }
 
 func TestGitManagedScheduleIsReadOnly(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name        string
 		labels      map[string]string
@@ -505,6 +514,7 @@ func TestGitManagedScheduleIsReadOnly(t *testing.T) {
 }
 
 func TestChainOwnedScheduleIsReadOnly(t *testing.T) {
+	t.Parallel()
 	trg := writeTestTrigger("digest-schedule", map[string]string{labelManagedBy: "roundtable-operator"}, nil)
 	isController := true
 	trg.OwnerReferences = []metav1.OwnerReference{{
@@ -530,6 +540,7 @@ func TestChainOwnedScheduleIsReadOnly(t *testing.T) {
 }
 
 func TestManagedBy(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		labels, annotations map[string]string
 		want                ManagedBy
@@ -551,6 +562,7 @@ func TestManagedBy(t *testing.T) {
 }
 
 func TestScheduleWritesDisabled(t *testing.T) {
+	t.Parallel()
 	e := newScheduleWriteEnv(t, false, nil, writeTestTrigger("nightly", nil, nil))
 	resp, _ := e.do(t, http.MethodPost, "/v1/schedules", testToken,
 		map[string]any{"name": "x", "spec": scheduleSpec("0 7 * * *", "", "digest")})
@@ -568,6 +580,7 @@ func TestScheduleWritesDisabled(t *testing.T) {
 }
 
 func TestValidateConcurrencyMessageNotDuplicated(t *testing.T) {
+	t.Parallel()
 	e := newScheduleWriteEnv(t, true, nil, testKnight("galahad", "dev"))
 	body := map[string]any{"name": "x", "spec": knightSpec("galahad", "t")}
 	body["spec"].(map[string]any)["concurrency"] = map[string]any{"policy": "Replace"}

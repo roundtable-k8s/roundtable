@@ -89,6 +89,7 @@ func events(rec *record.FakeRecorder) []string {
 }
 
 func TestClientSecretAuthenticatesWithGrants(t *testing.T) {
+	t.Parallel()
 	a, c, rec := clientAuth(t, fileToken)
 	c.Upsert(clientSecret("ci-bot", clientToken+"\n", map[string]string{AnnotationTables: "personal,work/dev"}))
 
@@ -120,6 +121,7 @@ func TestClientSecretAuthenticatesWithGrants(t *testing.T) {
 }
 
 func TestClientSecretUnlabelledIgnored(t *testing.T) {
+	t.Parallel()
 	a, c, _ := clientAuth(t, fileToken)
 	sec := clientSecret("plain", clientToken, nil)
 	sec.Labels = nil
@@ -141,6 +143,7 @@ func TestClientSecretUnlabelledIgnored(t *testing.T) {
 }
 
 func TestClientSecretDeleteRevokes(t *testing.T) {
+	t.Parallel()
 	a, c, _ := clientAuth(t, fileToken)
 	h := clientSecretHandler(c)
 	sec := clientSecret("ci-bot", clientToken, nil)
@@ -174,6 +177,7 @@ func TestClientSecretDeleteRevokes(t *testing.T) {
 }
 
 func TestClientSecretMalformedSkippedWithEvent(t *testing.T) {
+	t.Parallel()
 	cases := map[string]*corev1.Secret{
 		"bad tables":      clientSecret("ci-bot", clientToken, map[string]string{AnnotationTables: "Not_A_Table"}),
 		"empty tables":    clientSecret("ci-bot", clientToken, map[string]string{AnnotationTables: ""}),
@@ -214,6 +218,7 @@ func TestClientSecretMalformedSkippedWithEvent(t *testing.T) {
 }
 
 func TestClientSecretDuplicateRefused(t *testing.T) {
+	t.Parallel()
 	// The same value in the file and a Secret: refused, the file's other
 	// tokens keep working.
 	a, c, rec := clientAuth(t, "ops "+clientToken, fileToken)
@@ -245,6 +250,7 @@ func TestClientSecretDuplicateRefused(t *testing.T) {
 }
 
 func TestTokenFileOnlyUnchanged(t *testing.T) {
+	t.Parallel()
 	// Without client Secrets, and with an empty set, the file decides alone.
 	path := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(path, []byte(fileToken+"\nops "+clientToken+" tables=personal\n"), 0o600); err != nil {

@@ -33,6 +33,7 @@ import (
 )
 
 func TestTriggerTable(t *testing.T) {
+	t.Parallel()
 	scheme := runtime.NewScheme()
 	if err := aiv1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
@@ -75,6 +76,7 @@ func TestTriggerTable(t *testing.T) {
 }
 
 func TestResolverKnightTable(t *testing.T) {
+	t.Parallel()
 	scheme := runtime.NewScheme()
 	if err := aiv1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
@@ -111,6 +113,7 @@ func TestResolverKnightTable(t *testing.T) {
 }
 
 func TestServiceKnightTables(t *testing.T) {
+	t.Parallel()
 	scheme := runtime.NewScheme()
 	if err := aiv1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)

@@ -51,6 +51,7 @@ func writeTokenFile(t *testing.T, content string) string {
 }
 
 func TestTokenFileTables(t *testing.T) {
+	t.Parallel()
 	p := writeTokenFile(t, "plain-token-0123456789\n"+
 		"dash dash-token-0123456789\n"+
 		"desk desk-token-0123456789 tables=personal,other/home\n")
@@ -199,6 +200,7 @@ func deskCtx() context.Context {
 var errAdmitted = errors.New("admitted")
 
 func TestTableGrantsMatrix(t *testing.T) {
+	t.Parallel()
 	svc := newTableService(t)
 	desk := deskCtx()
 	open := WithCaller(context.Background(), Caller{Kind: CallerToken, Name: "admin"})
@@ -299,6 +301,7 @@ func TestTableGrantsMatrix(t *testing.T) {
 }
 
 func TestTableGrantsLists(t *testing.T) {
+	t.Parallel()
 	svc := newTableService(t)
 	desk := deskCtx()
 	open := context.Background()
@@ -382,6 +385,7 @@ func TestTableGrantsLists(t *testing.T) {
 }
 
 func TestTableGrantsNamespacedGrant(t *testing.T) {
+	t.Parallel()
 	svc := newTableService(t)
 	for grant, want := range map[string]bool{
 		testNS + "/personal": true,
@@ -397,6 +401,7 @@ func TestTableGrantsNamespacedGrant(t *testing.T) {
 }
 
 func TestTableGrantsMCP(t *testing.T) {
+	t.Parallel()
 	svc := newTableService(t)
 	auth, err := NewTokenAuth(writeTokenFile(t, "desk "+deskToken+" tables=personal\n"), time.Minute)
 	if err != nil {

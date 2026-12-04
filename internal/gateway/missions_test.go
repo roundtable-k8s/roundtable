@@ -113,6 +113,7 @@ func validMission() map[string]any {
 }
 
 func TestStartMissionCreatesRestrictedMission(t *testing.T) {
+	t.Parallel()
 	e := newMissionEnv(t, Options{}, true)
 
 	body := validMission()
@@ -162,6 +163,7 @@ func TestStartMissionCreatesRestrictedMission(t *testing.T) {
 }
 
 func TestStartMissionDefaults(t *testing.T) {
+	t.Parallel()
 	e := newMissionEnv(t, Options{Missions: MissionOptions{MaxTTLSeconds: 1200}}, true)
 
 	// planner {} picks the table's planner (#566); ttl/timeout default,
@@ -183,6 +185,7 @@ func TestStartMissionDefaults(t *testing.T) {
 }
 
 func TestStartMissionRejects(t *testing.T) {
+	t.Parallel()
 	e := newMissionEnv(t, Options{}, true)
 	with := func(mut func(b map[string]any)) map[string]any {
 		b := validMission()
@@ -277,6 +280,7 @@ func disableTablePlanner(t *testing.T, e *missionEnv) {
 // planner {} falls back to the knight labelled role=planner, skipping
 // another table's planner.
 func TestStartMissionRoleLabelledPlanner(t *testing.T) {
+	t.Parallel()
 	other := knight("a-other-planner", "planning", "", false)
 	other.Labels[plannerRoleLabel] = "planner"
 	other.Labels[aiv1alpha1.LabelRoundTable] = "other"
@@ -295,6 +299,7 @@ func TestStartMissionRoleLabelledPlanner(t *testing.T) {
 }
 
 func TestStartMissionNoDefaultPlanner(t *testing.T) {
+	t.Parallel()
 	e := newMissionEnv(t, Options{}, true)
 	disableTablePlanner(t, e)
 	p := &aiv1alpha1.Knight{}
@@ -312,6 +317,7 @@ func TestStartMissionNoDefaultPlanner(t *testing.T) {
 }
 
 func TestStartMissionSkillGenerationAllowed(t *testing.T) {
+	t.Parallel()
 	e := newMissionEnv(t, Options{Missions: MissionOptions{AllowSkillGeneration: true, MaxBudgetUSD: 50}}, true)
 	body := validMission()
 	body["costBudgetUSD"] = 40
@@ -365,6 +371,7 @@ func operatorMission() (*aiv1alpha1.Mission, *aiv1alpha1.Chain) {
 }
 
 func TestGetMissionProjection(t *testing.T) {
+	t.Parallel()
 	m, ch := operatorMission()
 	e := newMissionEnv(t, Options{}, true, m, ch)
 
@@ -414,6 +421,7 @@ func TestGetMissionProjection(t *testing.T) {
 }
 
 func TestMissionWaitAndList(t *testing.T) {
+	t.Parallel()
 	m, ch := operatorMission()
 	e := newMissionEnv(t, Options{}, true, m, ch)
 
@@ -484,6 +492,7 @@ func TestMissionWaitAndList(t *testing.T) {
 }
 
 func TestStartMissionWait(t *testing.T) {
+	t.Parallel()
 	e := newMissionEnv(t, Options{}, true)
 	body := validMission()
 	body["planner"] = map[string]any{}
@@ -495,6 +504,7 @@ func TestStartMissionWait(t *testing.T) {
 }
 
 func TestDeleteMission(t *testing.T) {
+	t.Parallel()
 	m, ch := operatorMission()
 	e := newMissionEnv(t, Options{}, true, m, ch)
 
@@ -523,6 +533,7 @@ func TestDeleteMission(t *testing.T) {
 }
 
 func TestMissionsDisabled(t *testing.T) {
+	t.Parallel()
 	e := newMissionEnv(t, Options{}, false)
 	body := validMission()
 	body["planner"] = map[string]any{}
@@ -539,6 +550,7 @@ func TestMissionsDisabled(t *testing.T) {
 }
 
 func TestMCPMissions(t *testing.T) {
+	t.Parallel()
 	m, ch := operatorMission()
 	e := newMissionEnv(t, Options{}, true, m, ch)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -631,6 +643,7 @@ func TestMCPMissions(t *testing.T) {
 }
 
 func TestStartMissionBusyCreatesNothing(t *testing.T) {
+	t.Parallel()
 	e := newMissionEnv(t, Options{MaxInFlight: 1}, true)
 	e.svc.inflight <- struct{}{} // another wait holds the only slot
 	body := validMission()
