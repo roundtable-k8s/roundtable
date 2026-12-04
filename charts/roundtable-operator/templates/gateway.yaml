@@ -505,6 +505,9 @@ spec:
             {{- include "roundtable-operator.telemetryEnv" (dict "root" . "service" "roundtable-gateway") | nindent 12 }}
             - name: DEFAULT_KNIGHT_IMAGE
               value: "{{ .Values.images.piKnight.repository }}:{{ .Values.images.piKnight.tag }}"
+            # Agent cards KV bucket, read by get_knight and list_knights (#1198).
+            - name: CARDS_KV_BUCKET
+              value: {{ (.Values.cards | default dict).bucket | default "roundtable-cards" | quote }}
           ports:
             - name: http
               containerPort: 8080

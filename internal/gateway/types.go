@@ -143,9 +143,20 @@ type KnightInfo struct {
 	Ready      bool   `json:"ready"`
 	Suspended  bool   `json:"suspended,omitempty"`
 	RoundTable string `json:"roundTable,omitempty"`
+	// Description and Skills (ids) come from the knight's agent card; unset
+	// when the knight has no card or the gateway cannot read cards.
+	Description string   `json:"description,omitempty"`
+	Skills      []string `json:"skills,omitempty"`
 	// Queue is the knight's task load; set only when asked for (load=true)
 	// and the NATS lookup succeeded.
 	Queue *KnightQueue `json:"queue,omitempty"`
+}
+
+// KnightDetail is the answer of get_knight / GET /v1/knights/{name}: the
+// knight's KnightInfo plus its full agent card (nil when it has none).
+type KnightDetail struct {
+	KnightInfo
+	Card *natspkg.AgentCard `json:"card"`
 }
 
 // KnightQueue is how busy a knight is: tasks waiting for it and tasks it has

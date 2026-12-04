@@ -669,7 +669,7 @@ func TestMCP(t *testing.T) {
 	for _, tool := range tools.Tools {
 		names[tool.Name] = true
 	}
-	for _, want := range []string{"list_knights", "invoke_knight", "get_task", "list_tasks"} {
+	for _, want := range []string{"list_knights", "get_knight", "invoke_knight", "get_task", "list_tasks"} {
 		if !names[want] {
 			t.Fatalf("missing tool %s in %v", want, names)
 		}
@@ -699,6 +699,14 @@ func TestMCP(t *testing.T) {
 	res, sc := call("list_knights", map[string]any{})
 	if res.IsError || len(sc["knights"].([]any)) != 3 {
 		t.Fatalf("list_knights: %v %v", text(res), sc)
+	}
+
+	res, sc = call("get_knight", map[string]any{"knight": "operator"})
+	if res.IsError || sc["name"] != "operator" {
+		t.Fatalf("get_knight: %v %v", text(res), sc)
+	}
+	if v, ok := sc["card"]; !ok || v != nil {
+		t.Fatalf("get_knight without cards: card = %v", sc["card"])
 	}
 
 	res, sc = call("invoke_knight", map[string]any{"knight": "operator", "task": "hi there", "model": "sonnet"})

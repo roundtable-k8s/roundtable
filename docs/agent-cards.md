@@ -185,6 +185,23 @@ When there is no roster, `find_knights` answers
 This happens on older operators that do not set `KNIGHT_CARDS_BUCKET`, or when
 the knight has no table. `nats_request` then needs an explicit `domain`.
 
+## Reading cards through the gateway
+
+MCP and HTTP callers read cards without invoking (and so without waking) a
+knight:
+
+- `list_knights` / `GET /v1/knights` add `description` and `skills` (ids only)
+  from each knight's card. A table's cards are read once per listing.
+- `get_knight` (`knight`, optional `namespace`) / `GET /v1/knights/{name}`
+  return the knight's list fields plus the full card as `card`.
+  `card` is `null` when the knight has no card.
+
+The gateway reads the bucket named by `CARDS_KV_BUCKET` (chart
+`cards.bucket`, default `roundtable-cards`), read-only and bound on first use.
+If the bucket is missing or NATS cannot be read, the error is logged and the
+calls answer without card fields. The card is looked up under
+`<table>.<knight>` using the knight's RoundTable (`default` when it has none).
+
 ## Watching the roster
 
 ```bash

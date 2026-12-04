@@ -160,6 +160,24 @@ func NewCardStore(nc *nats.Conn, bucket string) (*CardStore, error) {
 	return &CardStore{kv: kv}, nil
 }
 
+// OpenCardStore opens the cards bucket read-only use: unlike NewCardStore it
+// never creates the bucket and fails (wrapping nats.ErrBucketNotFound) when
+// it is missing.
+func OpenCardStore(nc *nats.Conn, bucket string) (*CardStore, error) {
+	if nc == nil {
+		return nil, errors.New("NATS not connected")
+	}
+	js, err := nc.JetStream()
+	if err != nil {
+		return nil, fmt.Errorf("JetStream context failed: %w", err)
+	}
+	kv, err := js.KeyValue(bucket)
+	if err != nil {
+		return nil, fmt.Errorf("cards bucket %s: %w", bucket, err)
+	}
+	return &CardStore{kv: kv}, nil
+}
+
 // Get returns the card at key, or nil when there is none (or it is unreadable).
 func (s *CardStore) Get(key string) (*AgentCard, error) {
 	entry, err := s.kv.Get(key)

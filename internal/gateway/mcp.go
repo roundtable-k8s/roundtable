@@ -44,6 +44,12 @@ type ListKnightsOutput struct {
 	Knights []KnightInfo `json:"knights"`
 }
 
+// GetKnightInput is the input of the get_knight tool.
+type GetKnightInput struct {
+	Knight    string `json:"knight" jsonschema:"name of the knight"`
+	Namespace string `json:"namespace,omitempty" jsonschema:"namespace of the knight; omit for the default"`
+}
+
 // InvokeKnightInput is the input of the invoke_knight tool.
 type InvokeKnightInput struct {
 	Knight string `json:"knight" jsonschema:"name of the knight to invoke"`
@@ -138,12 +144,26 @@ func NewMCPServer(svc *Service) *mcp.Server {
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
 
 	mcp.AddTool(s, &mcp.Tool{
-		Name:        "list_knights",
-		Description: "List the Round Table knights (agents) that can be invoked, with their domain, model and readiness. Set load to include queued and in-flight task counts per knight.",
+		Name: "list_knights",
+		Description: "List the Round Table knights (agents) that can be invoked, with their domain, model, readiness and, from their agent card, a description and skill ids. " +
+			"Set load to include queued and in-flight task counts per knight. Use get_knight for a knight's full card (skill descriptions, tools). Neither wakes a suspended knight.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ListKnightsInput) (*mcp.CallToolResult, ListKnightsOutput, error) {
 		knights, err := svc.ListKnights(ctx, in.Namespace, in.Load)
 		return nil, ListKnightsOutput{Knights: knights}, err
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "get_knight",
+		Description: "Read one knight's agent card (description, skills with descriptions, tools, task subject, phase) together with its list_knights fields. " +
+			"card is null when the knight has no card. Read-only: it does not wake a suspended knight.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in GetKnightInput) (*mcp.CallToolResult, *KnightDetail, error) {
+		d, err := svc.GetKnight(ctx, in.Namespace, in.Knight)
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, d, nil
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
