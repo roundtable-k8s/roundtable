@@ -87,9 +87,7 @@ type CardMeta struct {
 	Runtime       string   `json:"runtime"`
 	Phase         string   `json:"phase"`
 	ReadyReplicas int32    `json:"readyReplicas"`
-	// Suspended is spec.suspend.
-	//
-	// Deprecated: use Availability.
+	// Suspended is spec.suspend. Kept for now; use Availability instead.
 	Suspended bool `json:"suspended"`
 	// Availability is AvailabilityReady, AvailabilityAsleep (scaled to zero),
 	// AvailabilitySuspended (spec.suspend) or AvailabilityNotReady.

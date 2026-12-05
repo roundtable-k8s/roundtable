@@ -141,7 +141,7 @@ type KnightInfo struct {
 	Runtime   string `json:"runtime,omitempty"`
 	Phase     string `json:"phase,omitempty"`
 	Ready     bool   `json:"ready"`
-	// Suspended is spec.suspend. Deprecated: use Availability.
+	// Suspended is spec.suspend. Kept for now; use Availability instead.
 	Suspended bool `json:"suspended,omitempty"`
 	// Availability is ready, asleep (scaled to zero; a task wakes it),
 	// suspended (spec.suspend) or notReady.
