@@ -134,15 +134,19 @@ func (r *TaskRecord) Done() bool { return r.Status != TaskPending }
 
 // KnightInfo is one entry of list_knights / GET /v1/knights.
 type KnightInfo struct {
-	Name       string `json:"name"`
-	Namespace  string `json:"namespace"`
-	Domain     string `json:"domain"`
-	Model      string `json:"model,omitempty"`
-	Runtime    string `json:"runtime,omitempty"`
-	Phase      string `json:"phase,omitempty"`
-	Ready      bool   `json:"ready"`
-	Suspended  bool   `json:"suspended,omitempty"`
-	RoundTable string `json:"roundTable,omitempty"`
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
+	Domain    string `json:"domain"`
+	Model     string `json:"model,omitempty"`
+	Runtime   string `json:"runtime,omitempty"`
+	Phase     string `json:"phase,omitempty"`
+	Ready     bool   `json:"ready"`
+	// Suspended is spec.suspend. Kept for now; use Availability instead.
+	Suspended bool `json:"suspended,omitempty"`
+	// Availability is ready, asleep (scaled to zero; a task wakes it),
+	// suspended (spec.suspend) or notReady.
+	Availability string `json:"availability,omitempty"`
+	RoundTable   string `json:"roundTable,omitempty"`
 	// Description and Skills (ids) come from the knight's agent card; unset
 	// when the knight has no card or the gateway cannot read cards.
 	Description string   `json:"description,omitempty"`

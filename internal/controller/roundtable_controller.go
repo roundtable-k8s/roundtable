@@ -40,6 +40,7 @@ import (
 
 	aiv1alpha1 "github.com/roundtable-k8s/roundtable/api/v1alpha1"
 	"github.com/roundtable-k8s/roundtable/internal/deadletter"
+	knightpkg "github.com/roundtable-k8s/roundtable/internal/knight"
 	rtmetrics "github.com/roundtable-k8s/roundtable/pkg/metrics"
 	natspkg "github.com/roundtable-k8s/roundtable/pkg/nats"
 )
@@ -476,36 +477,23 @@ func (c knightCounts) String() string {
 		c.total(), c.ready, c.scaledToZero, c.suspended, c.notReady)
 }
 
-// countKnights classifies each knight as ready, scaled to zero (an autoscaled
-// knight at zero, idle or waking), suspended (spec.suspend) or not ready.
+// countKnights classifies each knight by knightpkg.Availability: ready,
+// scaled to zero (asleep), suspended (spec.suspend) or not ready.
 func countKnights(knights []aiv1alpha1.Knight) knightCounts {
 	var c knightCounts
 	for i := range knights {
-		k := &knights[i]
-		switch {
-		case k.Status.Ready:
+		switch knightpkg.Availability(&knights[i]) {
+		case natspkg.AvailabilityReady:
 			c.ready++
-		case k.Spec.Suspend:
+		case natspkg.AvailabilitySuspended:
 			c.suspended++
-		case isScaledToZero(k):
+		case natspkg.AvailabilityAsleep:
 			c.scaledToZero++
 		default:
 			c.notReady++
 		}
 	}
 	return c
-}
-
-// isScaledToZero reports whether KEDA scaled the knight to zero: phase
-// Suspended with Available reason ScaledToZero (idle) or Waking (a task is
-// queued and its pod is starting).
-func isScaledToZero(k *aiv1alpha1.Knight) bool {
-	if k.Status.Phase != aiv1alpha1.KnightPhaseSuspended {
-		return false
-	}
-	cond := meta.FindStatusCondition(k.Status.Conditions, aiv1alpha1.ConditionKnightAvailable)
-	return cond != nil &&
-		(cond.Reason == aiv1alpha1.ReasonKnightScaledToZero || cond.Reason == aiv1alpha1.ReasonKnightWaking)
 }
 
 // computePhase determines the RoundTable phase based on knight health and

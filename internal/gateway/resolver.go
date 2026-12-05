@@ -200,14 +200,15 @@ func knightInfo(k *aiv1alpha1.Knight, defaultImage string) KnightInfo {
 		table = k.Labels[knightpkg.LegacyTableLabel]
 	}
 	return KnightInfo{
-		Name:       k.Name,
-		Namespace:  k.Namespace,
-		Domain:     k.Spec.Domain,
-		Model:      k.Spec.Model,
-		Runtime:    string(knightpkg.AgentRuntimeForImage(knightpkg.EffectiveImage(k, defaultImage))),
-		Phase:      string(k.Status.Phase),
-		Ready:      k.Status.Ready,
-		Suspended:  k.Spec.Suspend,
-		RoundTable: table,
+		Name:         k.Name,
+		Namespace:    k.Namespace,
+		Domain:       k.Spec.Domain,
+		Model:        k.Spec.Model,
+		Runtime:      string(knightpkg.AgentRuntimeForImage(knightpkg.EffectiveImage(k, defaultImage))),
+		Phase:        string(k.Status.Phase),
+		Ready:        k.Status.Ready,
+		Suspended:    k.Spec.Suspend,
+		Availability: knightpkg.Availability(k),
+		RoundTable:   table,
 	}
 }

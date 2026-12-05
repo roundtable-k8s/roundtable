@@ -56,6 +56,7 @@ within seconds.
     "phase": "Ready",
     "readyReplicas": 1,
     "suspended": false,
+    "availability": "ready",
     "skillsSource": "runtime",
     "runtimeSkills": [{"name": "cve-triage", "description": "Triage a CVE ...", "category": "security"}],
     "updatedAt": "2026-11-24T10:00:00Z"
@@ -75,10 +76,15 @@ within seconds.
 | `roundtable.taskSubject` | `<prefix>.tasks.<domain>.<knight>`; the prefix comes from the knight's first `spec.nats.subjects` entry, else the table's `spec.nats.subjectPrefix` |
 | `roundtable.runtime` | `spec.runtime` (`deployment` or `sandbox`) |
 | `roundtable.phase`, `readyReplicas` | Knight status |
-| `roundtable.suspended` | `spec.suspend` |
+| `roundtable.availability` | `ready`; `asleep` (scaled to zero, idle or waking: a task wakes it); `suspended` (`spec.suspend`); or `notReady`. The same rule as the RoundTable's knight counts. The gateway's `list_knights`, `get_knight` and `GET /v1/knights` carry it too |
+| `roundtable.suspended` | `spec.suspend`. **Deprecated**: use `availability` |
 | `roundtable.skillsSource` | `spec` (categories only) or `runtime` (reported by a running knight) |
 | `roundtable.runtimeSkills` | The skills the knight last reported, kept while it is at zero |
 | `roundtable.updatedAt` | When the card content last changed |
+
+`roundtable.phase` is `Suspended` both for a knight suspended in its spec and
+for a knight scaled to zero, so read `availability`, not `phase` or
+`suspended`, to tell them apart.
 
 ## Skills
 

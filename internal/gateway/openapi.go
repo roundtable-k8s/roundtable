@@ -527,7 +527,7 @@ var openAPISchemas = obj{
 	}),
 	"KnightInfo": object([]string{"name", "namespace", "domain", "ready"}, obj{
 		"name": str(""), "namespace": str(""), "domain": str(""), "model": str(""), "runtime": str(""),
-		"phase": str(""), "ready": boolean(""), "suspended": boolean(""), "roundTable": str(""),
+		"phase": str(""), "ready": boolean(""), "suspended": boolean("Deprecated: use availability. True only for spec.suspend."), "availability": obj{"type": "string", "enum": []any{"ready", "asleep", "suspended", "notReady"}, "description": "ready; asleep (scaled to zero, a task wakes it); suspended (spec.suspend); notReady."}, "roundTable": str(""),
 		"description": str("From the knight's agent card; omitted without a card."),
 		"skills":      obj{"type": "array", "items": obj{"type": "string"}, "description": "Skill ids from the knight's agent card."},
 		"queue": object([]string{"pending", "inFlight"}, obj{
@@ -537,7 +537,7 @@ var openAPISchemas = obj{
 	}),
 	"KnightDetail": object([]string{"name", "namespace", "domain", "ready", "card"}, obj{
 		"name": str(""), "namespace": str(""), "domain": str(""), "model": str(""), "runtime": str(""),
-		"phase": str(""), "ready": boolean(""), "suspended": boolean(""), "roundTable": str(""),
+		"phase": str(""), "ready": boolean(""), "suspended": boolean("Deprecated: use availability. True only for spec.suspend."), "availability": obj{"type": "string", "enum": []any{"ready", "asleep", "suspended", "notReady"}, "description": "ready; asleep (scaled to zero, a task wakes it); suspended (spec.suspend); notReady."}, "roundTable": str(""),
 		"description": str("From the knight's agent card; omitted without a card."),
 		"skills":      obj{"type": "array", "items": obj{"type": "string"}, "description": "Skill ids from the knight's agent card."},
 		"card":        obj{"type": []any{"object", "null"}, "description": "The agent card (docs/agent-cards.md); null when the knight has none."},
