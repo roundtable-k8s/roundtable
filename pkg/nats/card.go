@@ -87,7 +87,13 @@ type CardMeta struct {
 	Runtime       string   `json:"runtime"`
 	Phase         string   `json:"phase"`
 	ReadyReplicas int32    `json:"readyReplicas"`
-	Suspended     bool     `json:"suspended"`
+	// Suspended is spec.suspend.
+	//
+	// Deprecated: use Availability.
+	Suspended bool `json:"suspended"`
+	// Availability is AvailabilityReady, AvailabilityAsleep (scaled to zero),
+	// AvailabilitySuspended (spec.suspend) or AvailabilityNotReady.
+	Availability string `json:"availability,omitempty"`
 
 	// SkillsSource is CardSkillsFromSpec or CardSkillsFromRuntime.
 	SkillsSource string `json:"skillsSource"`
@@ -337,3 +343,11 @@ func KnightSkills(infos []ServiceInfo, table, knight string) (skills []RuntimeSk
 	sort.Slice(skills, func(i, j int) bool { return skills[i].Name < skills[j].Name })
 	return skills, true
 }
+
+// Knight availability values of CardMeta.Availability.
+const (
+	AvailabilityReady     = "ready"
+	AvailabilityAsleep    = "asleep"
+	AvailabilitySuspended = "suspended"
+	AvailabilityNotReady  = "notReady"
+)

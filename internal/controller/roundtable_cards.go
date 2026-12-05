@@ -34,6 +34,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	aiv1alpha1 "github.com/roundtable-k8s/roundtable/api/v1alpha1"
+	knightpkg "github.com/roundtable-k8s/roundtable/internal/knight"
 	"github.com/roundtable-k8s/roundtable/internal/util"
 	natspkg "github.com/roundtable-k8s/roundtable/pkg/nats"
 )
@@ -86,6 +87,7 @@ func buildKnightCard(rt *aiv1alpha1.RoundTable, k *aiv1alpha1.Knight, runtimeSki
 			Phase:         string(k.Status.Phase),
 			ReadyReplicas: k.Status.ReadyReplicas,
 			Suspended:     k.Spec.Suspend,
+			Availability:  knightpkg.Availability(k),
 			SkillsSource:  natspkg.CardSkillsFromSpec,
 		},
 	}

@@ -701,8 +701,14 @@ func TestMCP(t *testing.T) {
 		t.Fatalf("list_knights: %v %v", text(res), sc)
 	}
 
+	for _, k := range sc["knights"].([]any) {
+		if k.(map[string]any)["availability"] == nil {
+			t.Fatalf("list_knights without availability: %v", k)
+		}
+	}
+
 	res, sc = call("get_knight", map[string]any{"knight": "operator"})
-	if res.IsError || sc["name"] != "operator" {
+	if res.IsError || sc["name"] != "operator" || sc["availability"] == nil {
 		t.Fatalf("get_knight: %v %v", text(res), sc)
 	}
 	if v, ok := sc["card"]; !ok || v != nil {

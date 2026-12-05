@@ -95,6 +95,24 @@ func TestBuildKnightCardFromSpec(t *testing.T) {
 	}
 }
 
+func TestBuildKnightCardAvailability(t *testing.T) {
+	k := cardTestKnight()
+	k.Status.Ready = false
+	k.Status.Phase = aiv1alpha1.KnightPhaseSuspended
+	k.Status.Conditions = []metav1.Condition{{
+		Type: aiv1alpha1.ConditionKnightAvailable, Status: metav1.ConditionFalse, Reason: aiv1alpha1.ReasonKnightScaledToZero,
+	}}
+	m := buildKnightCard(cardTestTable(), k, nil).RoundTable
+	if m.Availability != natspkg.AvailabilityAsleep || m.Suspended || m.Phase != "Suspended" {
+		t.Fatalf("scaled to zero card = %+v", m)
+	}
+	k.Spec.Suspend = true
+	m = buildKnightCard(cardTestTable(), k, nil).RoundTable
+	if m.Availability != natspkg.AvailabilitySuspended || !m.Suspended {
+		t.Fatalf("suspended card = %+v", m)
+	}
+}
+
 func TestBuildKnightCardFallbacks(t *testing.T) {
 	k := cardTestKnight()
 	k.Spec.Tools = nil
