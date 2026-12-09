@@ -319,3 +319,13 @@ The epic asked how far back trends go; Prometheus kept 14 days. The owner's entr
 - **Prometheus retention goes from 14 to 30 days** on the owner's cluster (dapperdivers/dapper-cluster#6023). The storage is there and the volume can be resized later.
 - **No long-term store for now.**
 - **The dashboard still reports the reach the server really has** (roundtable-k8s/roundtable-ui#753): existing data fills in over the following two weeks, and operator series only began on 2026-12-09.
+
+### 36. Dashboard cost comes from the table's own usage records, not from knight pod counters
+*2026-12-09, given by the owner for roundtable-k8s/roundtable-ui#752. Status: Standing. Affects #1211, #1212 and #1213 here and roundtable-k8s/roundtable-ui#752, #753, #754, #763, #764 and #765. Refines decision 34.*
+
+The history endpoints read cost, tokens and task counts from Prometheus counters in knight pods. Measured on a running install, a knight that scales to zero, runs one task and sleeps leaves a series that is at its final value from the first scrape, so `increase()` returns nothing for it; over a week the query showed about a third of the per-pod totals. The owner: "lets use the gateway task records as the source for cost". On scope: "I don't want the desktop sessions in there. just what the table uses."
+
+- **Every cost, token and task-count figure in the dashboard's history is exact and comes from records the table writes for each piece of work.** Counters in knight pods are not used for them.
+- **Table usage only.** Sessions of desktop or other clients are not counted.
+- **Design (decided by the orchestrator from the code):** one compact usage record per finished task and per finished chain step attempt, in its own bucket kept 30 days and keyed by task id (#1211, #1212), summed by the gateway by day, knight, model and token type in `GET /v1/usage` and an MCP tool (#1213). Summing the task bucket and Chain statuses at read time was not chosen: chain steps are not in the task bucket, and their cost is lost when a Chain is deleted by age or by a count cap. The operator's counters were not chosen: they are Prometheus series, cover chain steps only, and would make the gateway's answer depend on Prometheus. One task id, one record: nothing is counted twice.
+- **Prometheus stays the source for durations, queue wait and queue depth**, where exact records are not needed. The dashboard stays stateless (decision 34).
