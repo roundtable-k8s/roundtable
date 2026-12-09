@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -63,6 +64,9 @@ type Bus interface {
 	GetRecord(ctx context.Context, taskID string) (*TaskRecord, error)
 	// ListRecords returns every stored task record.
 	ListRecords(ctx context.Context) ([]*TaskRecord, error)
+	// ListRecordsPage returns the records of the query, newest first, up to
+	// q.Limit, decoding no more than the page needs.
+	ListRecordsPage(ctx context.Context, q RecordQuery) ([]*TaskRecord, error)
 
 	// GetIdempotency loads the entry stored for an idempotency key;
 	// ErrNotFound when there is none.
@@ -111,6 +115,9 @@ type NATSBus struct {
 	nc *nats.Conn
 	js jetstream.JetStream
 	kv jetstream.KeyValue
+
+	// onDecode, when set (tests), is called for every record fully decoded by ListRecordsPage.
+	onDecode func()
 
 	streamMu sync.Mutex
 	streams  map[string]jetstream.Stream
@@ -457,6 +464,92 @@ func (b *NATSBus) ListRecords(ctx context.Context) ([]*TaskRecord, error) {
 			continue // not a record we understand
 		}
 		out = append(out, &rec)
+	}
+	return out, nil
+}
+
+// RecordQuery bounds ListRecordsPage.
+type RecordQuery struct {
+	// Since (inclusive) and Until (exclusive) bound the record's creation
+	// time; the zero time is no bound.
+	Since, Until time.Time
+	// After resumes after a record: only records older than AfterTime (or as
+	// old with a smaller task ID) are returned. Used when HasAfter is set.
+	HasAfter  bool
+	AfterTime time.Time
+	AfterID   string
+	// Match filters decoded records; nil keeps all.
+	Match func(*TaskRecord) bool
+	// Limit is the number of matching records to return; 0 means all.
+	Limit int
+}
+
+// recordHead is the part of a record that places it in the list order.
+type recordHead struct {
+	TaskID    string    `json:"taskId"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// ListRecordsPage implements Bus. The bucket's entries are read (the KV has
+// no index), but a record is fully decoded only when it can be on the page:
+// an entry last written before q.Since cannot have been created in range, the
+// rest are placed by their creation time alone, and are decoded newest first
+// until the page is full.
+func (b *NATSBus) ListRecordsPage(ctx context.Context, q RecordQuery) ([]*TaskRecord, error) {
+	entries, err := drainKV(ctx, b.kv)
+	if err != nil {
+		return nil, err
+	}
+	type cand struct {
+		head recordHead
+		val  []byte
+	}
+	cands := make([]cand, 0, len(entries))
+	for _, ent := range entries {
+		if strings.HasPrefix(ent.Key(), idempotencyPrefix) {
+			continue
+		}
+		// A record is written at or after its creation.
+		if !q.Since.IsZero() && ent.Created().Before(q.Since) {
+			continue
+		}
+		var h recordHead
+		if err := json.Unmarshal(ent.Value(), &h); err != nil {
+			continue // not a record we understand
+		}
+		c := h.CreatedAt
+		if (!q.Since.IsZero() && c.Before(q.Since)) || (!q.Until.IsZero() && !c.Before(q.Until)) {
+			continue
+		}
+		if q.HasAfter {
+			if cmp := c.Compare(q.AfterTime); cmp > 0 || (cmp == 0 && h.TaskID >= q.AfterID) {
+				continue
+			}
+		}
+		cands = append(cands, cand{h, ent.Value()})
+	}
+	slices.SortFunc(cands, func(a, b cand) int {
+		if c := b.head.CreatedAt.Compare(a.head.CreatedAt); c != 0 {
+			return c
+		}
+		return strings.Compare(b.head.TaskID, a.head.TaskID)
+	})
+	var out []*TaskRecord
+	for _, c := range cands {
+		if b.onDecode != nil {
+			b.onDecode()
+		}
+		var rec TaskRecord
+		if err := json.Unmarshal(c.val, &rec); err != nil {
+			continue
+		}
+		if q.Match != nil && !q.Match(&rec) {
+			continue
+		}
+		out = append(out, &rec)
+		if q.Limit > 0 && len(out) >= q.Limit {
+			break
+		}
 	}
 	return out, nil
 }

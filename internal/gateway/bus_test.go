@@ -509,3 +509,63 @@ func TestNATSBusDiscardDropsHandleOnDeleteError(t *testing.T) {
 type failingDelete struct{ jetstream.Stream }
 
 func (failingDelete) DeleteMsg(context.Context, uint64) error { return errors.New("boom") }
+
+// A page of a time range decodes the page, not the bucket.
+func TestNATSBusListRecordsPage(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	bus, _ := newListTestBus(t, "bus_page_test")
+	base := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	const total = 1000
+	for i := range total {
+		rec := &TaskRecord{TaskID: fmt.Sprintf("t%04d", i), Knight: "k", CreatedAt: base.Add(time.Duration(i) * time.Minute)}
+		if i%2 == 0 {
+			rec.Knight = "even"
+		}
+		if err := bus.PutRecord(ctx, rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	decoded := 0
+	bus.onDecode = func() { decoded++ }
+
+	// No bounds: the newest page, in order.
+	got, err := bus.ListRecordsPage(ctx, RecordQuery{Limit: 20})
+	if err != nil || len(got) != 20 || got[0].TaskID != "t0999" || got[19].TaskID != "t0980" {
+		t.Fatalf("newest page = %d %v", len(got), err)
+	}
+	if decoded != 20 {
+		t.Errorf("decoded %d records for a page of 20 of %d", decoded, total)
+	}
+
+	// One hour in the middle, paged by cursor.
+	decoded = 0
+	q := RecordQuery{Since: base.Add(300 * time.Minute), Until: base.Add(360 * time.Minute), Limit: 25}
+	var ids []string
+	for {
+		page, err := bus.ListRecordsPage(ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range page[:min(len(page), 24)] {
+			ids = append(ids, r.TaskID)
+		}
+		if len(page) < 25 {
+			break
+		}
+		last := page[23]
+		q.HasAfter, q.AfterTime, q.AfterID = true, last.CreatedAt, last.TaskID
+	}
+	if len(ids) != 60 || ids[0] != "t0359" || ids[59] != "t0300" {
+		t.Fatalf("range returned %d records %v...", len(ids), ids[:min(len(ids), 3)])
+	}
+	if decoded > 60+3 {
+		t.Errorf("decoded %d records for a range of 60 of %d", decoded, total)
+	}
+
+	// Match filters before the limit counts.
+	got, err = bus.ListRecordsPage(ctx, RecordQuery{Limit: 5, Match: func(r *TaskRecord) bool { return r.Knight == "even" }})
+	if err != nil || len(got) != 5 || got[0].TaskID != "t0998" {
+		t.Fatalf("matched page = %d %v", len(got), err)
+	}
+}

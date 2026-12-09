@@ -648,10 +648,22 @@ proxies don't cut it.
   it callers get **429**. Streams are closed when the gateway shuts down.
 - Only tasks started through the gateway (`invoke`) can be followed.
 
-### `GET /v1/tasks?knight=&runId=&status=&limit=`
+### `GET /v1/tasks?knight=&runId=&status=&since=&until=&limit=&cursor=`
 
-Lists recent gateway tasks, newest first. The default limit is 20 and the
-maximum is 200.
+`{"tasks": [...], "nextCursor": "..."}`: gateway tasks, newest first. The
+default limit is 20 and the maximum is 200. `since` (inclusive), `until`
+(exclusive) and `cursor` follow the paging shape of lists above; the time is the
+task's creation time. `nextCursor` is present only when more tasks follow, and
+an invalid `since`, `until` or `cursor` is a 400. The filters combine with the
+time range.
+
+The task bucket has no time index, so the gateway still reads the bucket's
+entries, but it fully decodes only the records of the page (one more than the
+limit, to know whether a next page exists): entries last written before `since`
+are skipped without decoding, and the rest are placed by creation time and
+decoded newest first. Look-back is limited by retention: `gateway.taskTTL`
+(168h by default), or `gateway.scheduleRuns.resultRetention` (720h by default)
+for schedule targets.
 
 ### `GET /v1/dead-letters?knight=&reason=&state=&limit=`
 
