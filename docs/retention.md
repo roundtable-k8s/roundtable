@@ -8,6 +8,7 @@ marked "none by default" keep today's behaviour until you set them.
 | Finished pickup Chains | `issuePickup.ttlSecondsAfterFinished` (age) and `issuePickup.maxFinishedChains` (count) | 7 days; count: none | `maxFinishedChains: 200` |
 | Finished Trigger runs (not pickup-generated) | `ttlSecondsAfterFinished` and `maxFinishedRuns` | 1 day; count: none | `maxFinishedRuns: 200` |
 | Task results in the results stream | `nats.resultsMaxAge` (needs `createStreams: true`) | none | `168h`; longer than the longest step timeout and the gateway task TTL |
+| Usage records (one per finished gateway or Trigger task) | `gateway.usageTTL` (KV bucket `gateway.usageBucket`) | 720h (30 days) | Kept after the task record expires; numbers and names only |
 | Events stream | `nats.eventsMaxAge` | 168h | |
 | Dead-letter records | `nats.deadLetterMaxAge` | 720h (30 days) | |
 | Missions | `ttlSeconds` on the Mission (or the Trigger's `target.mission.ttlSeconds`) | per Mission | |

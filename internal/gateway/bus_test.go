@@ -29,6 +29,7 @@ import (
 
 	"github.com/roundtable-k8s/roundtable/internal/deadletter"
 	natspkg "github.com/roundtable-k8s/roundtable/pkg/nats"
+	"github.com/roundtable-k8s/roundtable/pkg/usage"
 )
 
 // A result that reaches JetStream just after Discard starts must still be
@@ -567,5 +568,88 @@ func TestNATSBusListRecordsPage(t *testing.T) {
 	got, err = bus.ListRecordsPage(ctx, RecordQuery{Limit: 5, Match: func(r *TaskRecord) bool { return r.Knight == "even" }})
 	if err != nil || len(got) != 5 || got[0].TaskID != "t0998" {
 		t.Fatalf("matched page = %d %v", len(got), err)
+	}
+}
+
+func TestNATSBusUsageRecords(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	ns := runNATS(t)
+	nc, err := nats.Connect(ns.ClientURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(nc.Close)
+	bus, err := NewNATSBus(ctx, nc, "usage_test_tasks", time.Hour, WithUsage("usage_test_usage", time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := usage.Open(ctx, bus.js, "usage_test_usage", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := time.Now().UTC()
+	calls := 3
+	rec := &TaskRecord{
+		TaskID: "invoke-a-1", Knight: "a", Namespace: "ns", RoundTable: "t", Status: TaskSucceeded,
+		Model: "m", Billing: "api", Cost: 1.5, DurationMs: 10, Turns: 2, ToolCalls: &calls,
+		Tokens: &natspkg.TokenUsage{Input: 1, Output: 2, CacheRead: 3, CacheWrite: 4},
+		Output: "secret output", CompletedAt: &done,
+	}
+	// pending: no usage yet
+	pending := &TaskRecord{TaskID: "invoke-p-1", Status: TaskPending}
+	if err := bus.PutRecord(ctx, pending); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Get(ctx, "invoke-p-1"); !errors.Is(err, usage.ErrNotFound) {
+		t.Fatalf("pending task has usage: %v", err)
+	}
+	// delivered twice: one record
+	for range 2 {
+		if err := bus.PutRecord(ctx, rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := st.Get(ctx, "invoke-a-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Kind != usage.KindTask || got.CostUSD != 1.5 || got.Tokens != (usage.Tokens{Input: 1, Output: 2, CacheRead: 3, CacheWrite: 4}) ||
+		got.Status != "succeeded" || got.ToolCalls != 3 || got.Table != "t" || !got.CompletedAt.Equal(done) {
+		t.Fatalf("usage = %+v", got)
+	}
+	// a failed task keeps its outcome
+	failed := &TaskRecord{TaskID: "invoke-a-2", Status: TaskFailed, Error: "boom", Cost: 0.25}
+	if err := bus.PutRecord(ctx, failed); err != nil {
+		t.Fatal(err)
+	}
+	if g, err := st.Get(ctx, "invoke-a-2"); err != nil || g.Status != "failed" || g.CostUSD != 0.25 {
+		t.Fatalf("failed usage = %+v, %v", g, err)
+	}
+	// deleting the task record keeps the usage record
+	if err := bus.kv.Delete(ctx, "invoke-a-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Get(ctx, "invoke-a-1"); err != nil {
+		t.Fatalf("usage gone with the task: %v", err)
+	}
+
+	// backfill: a finished task without usage gets one; existing is untouched
+	raw, _ := json.Marshal(&TaskRecord{TaskID: "invoke-old-1", Status: TaskSucceeded, Cost: 9})
+	if _, err := bus.kv.Put(ctx, "invoke-old-1", raw); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		n, err := bus.BackfillUsage(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = n
+	}
+	if g, err := st.Get(ctx, "invoke-old-1"); err != nil || g.CostUSD != 9 {
+		t.Fatalf("backfilled usage = %+v, %v", g, err)
+	}
+	if g, _ := st.Get(ctx, "invoke-a-2"); g.CostUSD != 0.25 {
+		t.Fatalf("backfill overwrote usage: %+v", g)
 	}
 }

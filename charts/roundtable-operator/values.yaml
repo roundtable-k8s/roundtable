@@ -434,6 +434,11 @@ gateway:
   # knight target there too (also when the gateway is disabled).
   taskBucket: roundtable_gateway_tasks
   taskTTL: 168h
+  # NATS KV bucket holding one compact usage record per finished task (cost,
+  # tokens, outcome; no prompt or output) and how long they are kept. Kept
+  # after the task record is gone.
+  usageBucket: roundtable_usage
+  usageTTL: 720h
   # Bearer-token auth (always on). Leave existingSecret empty and the chart
   # generates a random token into <fullname>-gateway-token (kept across
   # upgrades and uninstall) and wires the dashboard to it. To bring your own,

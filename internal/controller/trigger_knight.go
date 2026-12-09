@@ -69,7 +69,7 @@ func (r *TriggerReconciler) taskService(ctx context.Context) (*gateway.Service, 
 	if ttl <= 0 {
 		ttl = DefaultGatewayTaskTTL
 	}
-	bus, err := gateway.NewNATSBus(ctx, nc, bucket, ttl)
+	bus, err := gateway.NewNATSBus(ctx, nc, bucket, ttl, gateway.WithUsage(r.UsageBucket, r.UsageTTL))
 	if err != nil {
 		return nil, err
 	}

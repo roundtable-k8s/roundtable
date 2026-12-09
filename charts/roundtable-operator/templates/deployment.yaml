@@ -65,6 +65,8 @@ spec:
             - --chain-max-concurrent-reconciles={{ (.Values.chains | default dict).maxConcurrentReconciles | default 1 }}
             - --trigger-task-bucket={{ .Values.gateway.taskBucket | default "roundtable_gateway_tasks" }}
             - --trigger-task-ttl={{ .Values.gateway.taskTTL | default "168h" }}
+            - --usage-bucket={{ .Values.gateway.usageBucket | default "roundtable_usage" }}
+            - --usage-ttl={{ .Values.gateway.usageTTL | default "720h" }}
             - --schedule-result-retention={{ (.Values.gateway.scheduleRuns | default dict).resultRetention | default "720h" }}
             {{- $missions := (.Values.gateway.missions | default dict) }}
             - --mission-max-budget-usd={{ $missions.maxBudgetUSD | default 10 }}

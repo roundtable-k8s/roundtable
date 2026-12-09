@@ -30,7 +30,10 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 
 	"github.com/roundtable-k8s/roundtable/internal/deadletter"
+	"github.com/roundtable-k8s/roundtable/pkg/metrics"
 	natspkg "github.com/roundtable-k8s/roundtable/pkg/nats"
+	"github.com/roundtable-k8s/roundtable/pkg/usage"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
 )
 
 // Bus is the gateway's NATS side.
@@ -115,6 +118,9 @@ type NATSBus struct {
 	nc *nats.Conn
 	js jetstream.JetStream
 	kv jetstream.KeyValue
+	// usage, when set, receives a usage record for every task record that
+	// reaches a final status.
+	usage *usage.Store
 
 	// onDecode, when set (tests), is called for every record fully decoded by ListRecordsPage.
 	onDecode func()
@@ -162,7 +168,9 @@ func (b *NATSBus) dropStream(name string, err error) {
 
 // NewNATSBus binds to (or creates) the task-record KV bucket. ttl bounds how
 // long records are kept.
-func NewNATSBus(ctx context.Context, nc *nats.Conn, bucket string, ttl time.Duration) (*NATSBus, error) {
+//
+// With WithUsage the bus also keeps a usage record for each finished task.
+func NewNATSBus(ctx context.Context, nc *nats.Conn, bucket string, ttl time.Duration, opts ...BusOption) (*NATSBus, error) {
 	js, err := jetstream.New(nc)
 	if err != nil {
 		return nil, fmt.Errorf("JetStream context: %w", err)
@@ -179,7 +187,29 @@ func NewNATSBus(ctx context.Context, nc *nats.Conn, bucket string, ttl time.Dura
 	if err != nil {
 		return nil, fmt.Errorf("KV bucket %s: %w", bucket, err)
 	}
-	return &NATSBus{nc: nc, js: js, kv: kv}, nil
+	b := &NATSBus{nc: nc, js: js, kv: kv}
+	for _, o := range opts {
+		if err := o(ctx, b); err != nil {
+			return nil, err
+		}
+	}
+	return b, nil
+}
+
+// BusOption configures NewNATSBus.
+type BusOption func(ctx context.Context, b *NATSBus) error
+
+// WithUsage makes the bus write a usage record to the usage bucket (created
+// with ttl when missing) for every task record that reaches a final status.
+func WithUsage(bucket string, ttl time.Duration) BusOption {
+	return func(ctx context.Context, b *NATSBus) error {
+		st, err := usage.Open(ctx, b.js, bucket, ttl)
+		if err != nil {
+			return err
+		}
+		b.usage = st
+		return nil
+	}
 }
 
 // Watch implements Bus.
@@ -342,8 +372,52 @@ func (b *NATSBus) PutRecord(ctx context.Context, rec *TaskRecord) error {
 	if err != nil {
 		return err
 	}
-	_, err = b.kv.Put(ctx, rec.TaskID, data)
-	return err
+	if _, err = b.kv.Put(ctx, rec.TaskID, data); err != nil {
+		return err
+	}
+	b.putUsage(ctx, rec)
+	return nil
+}
+
+// putUsage writes the usage record of a finished task. A failure is logged
+// and counted; it never fails the task.
+func (b *NATSBus) putUsage(ctx context.Context, rec *TaskRecord) {
+	if b.usage == nil || !rec.Done() {
+		return
+	}
+	if err := b.usage.Put(context.WithoutCancel(ctx), UsageOf(rec)); err != nil {
+		metrics.UsageRecordWriteFailuresTotal.Inc()
+		logf.Log.WithName("usage").Error(err, "Failed to write usage record", "taskId", rec.TaskID)
+	}
+}
+
+// BackfillUsage writes the usage records missing for the finished task
+// records in the task bucket. It never overwrites a record, so it is safe to
+// run on every start. It returns how many records it wrote.
+func (b *NATSBus) BackfillUsage(ctx context.Context) (int, error) {
+	if b.usage == nil {
+		return 0, nil
+	}
+	recs, err := b.ListRecords(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, rec := range recs {
+		if !rec.Done() {
+			continue
+		}
+		ok, err := b.usage.PutIfAbsent(ctx, UsageOf(rec))
+		if err != nil {
+			metrics.UsageRecordWriteFailuresTotal.Inc()
+			logf.Log.WithName("usage").Error(err, "Failed to backfill usage record", "taskId", rec.TaskID)
+			continue
+		}
+		if ok {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // GetRecord implements Bus.

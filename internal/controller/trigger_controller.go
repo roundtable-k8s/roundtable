@@ -92,6 +92,11 @@ type TriggerReconciler struct {
 	// gateway's defaults.
 	TaskBucket string
 	TaskTTL    time.Duration
+	// UsageBucket and UsageTTL are the usage KV bucket and record lifetime
+	// (used if the operator creates the bucket first); empty/zero use the
+	// defaults.
+	UsageBucket string
+	UsageTTL    time.Duration
 	// ScheduleRetention keeps the finished runs of a schedule source at
 	// least this long (chart value gateway.scheduleRuns.resultRetention),
 	// whatever its ttlSecondsAfterFinished. 0 leaves the Trigger's own.
