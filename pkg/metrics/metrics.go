@@ -47,8 +47,7 @@ var (
 	)
 
 	// ChainRunsTotal counts chain runs that reached a terminal phase.
-	// status: succeeded, partially_succeeded, failed. The chain label is the
-	// template's name for run copies.
+	// status: succeeded, partially_succeeded, failed
 	ChainRunsTotal = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
 			Name: "roundtable_chain_runs_total",
@@ -69,8 +68,7 @@ var (
 
 	// ChainNoOpRunsTotal tracks chain runs that completed without executing
 	// a single step (all outputs restored from cache). A nonzero rate usually
-	// means stale KV entries are masking a real problem. The chain label is
-	// the template's name for run copies.
+	// means stale KV entries are masking a real problem.
 	ChainNoOpRunsTotal = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
 			Name: "roundtable_chain_noop_runs_total",
@@ -81,8 +79,7 @@ var (
 
 	// ChainProviderRetriesTotal counts chain step retries after a transient
 	// model provider failure (overloaded, 5xx), #481. reason: overloaded,
-	// provider_5xx, network, unknown. The chain label is the template's name
-	// for run copies.
+	// provider_5xx, network, unknown.
 	ChainProviderRetriesTotal = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
 			Name: "roundtable_chain_provider_retries_total",
@@ -92,8 +89,7 @@ var (
 	)
 
 	// ChainStepDurationSeconds observes how long a chain step took, when it
-	// finishes. status: succeeded, failed, skipped. The chain label is the
-	// template's name for run copies.
+	// finishes. status: succeeded, failed, skipped
 	ChainStepDurationSeconds = prometheus.NewHistogramVec(
 		prometheus.HistogramOpts{
 			Name:    "roundtable_chain_step_duration_seconds",

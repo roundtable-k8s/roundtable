@@ -518,13 +518,14 @@ below with their label values.
 | `roundtable_knight_consumer_ready` | gauge | `table`, `knight` | 1 when the knight's durable task consumer has the expected config, 0 otherwise |
 | `roundtable_tasks_dead_lettered_total` | counter | `table`, `knight`, `reason` | Tasks written to the dead-letter stream; `reason` is `lost`, `failed`, `timeout`, `usage_limited` or `refused` |
 | `roundtable_dead_letters_open` | gauge | `table`, `knight` | Dead-letter entries still open (neither resolved by a later success nor retried) |
-| `roundtable_chain_runs_total` | counter | `table`, `chain`, `status` | Chain runs that reached a terminal phase; `status` is `succeeded`, `partially_succeeded` or `failed`; `chain` is the template's name for run copies |
+| `roundtable_chain_runs_total` | counter | `table`, `chain`, `status` | Chain runs that reached a terminal phase; `status` is `succeeded`, `partially_succeeded` or `failed` |
 | `roundtable_finished_chains_deleted_total` | counter | `source`, `reason` | Finished Chains deleted by retention; `source` is `issuepickup` or `trigger`, `reason` is `ttl` or `count` |
-| `roundtable_chain_noop_runs_total` | counter | `table`, `chain` | Chain runs that completed without executing any step (all outputs restored from cache); `chain` is the template's name for run copies |
-| `roundtable_chain_provider_retries_total` | counter | `table`, `chain`, `step`, `reason` | Chain step retries after a transient model provider failure; `reason` is `overloaded`, `provider_5xx`, `network` or `unknown`; `chain` is the template's name for run copies |
-| `roundtable_chain_step_duration_seconds` | histogram | `table`, `chain`, `step`, `status` | Duration of finished chain steps; `status` is `succeeded`, `failed` or `skipped`; `chain` is the template's name for run copies |
+| `roundtable_chain_noop_runs_total` | counter | `table`, `chain` | Chain runs that completed without executing any step (all outputs restored from cache) |
+| `roundtable_chain_provider_retries_total` | counter | `table`, `chain`, `step`, `reason` | Chain step retries after a transient model provider failure; `reason` is `overloaded`, `provider_5xx`, `network` or `unknown` |
+| `roundtable_chain_step_duration_seconds` | histogram | `table`, `chain`, `step`, `status` | Duration of finished chain steps; `status` is `succeeded`, `failed` or `skipped` |
 | `roundtable_chain_step_cost_usd_total` | counter | `table`, `chain`, `step`, `knight`, `billing` | Cost in USD of finished chain step attempts |
 | `roundtable_chain_step_tokens_total` | counter | `table`, `chain`, `step`, `knight`, `type` | Tokens of finished chain step attempts; `type` is `input`, `output`, `cacheRead` or `cacheWrite` |
+| `roundtable_usage_record_write_failures_total` | counter | | Usage records that could not be written to the usage bucket; the task is not affected, its usage is missing from the history |
 | `roundtable_missions` | gauge | `table`, `phase` | Missions per table and phase; missions with no `roundTableRef`, or one naming a table that does not exist, are counted under `table="none"`; this includes finished missions whose ephemeral table was deleted with the mission's cleanup |
 | `roundtable_mission_cost_usd_total` | counter | `table`, `mission`, `billing` | Cost in USD of a mission's finished step attempts |
 | `roundtable_table_cost_usd` | gauge | `table` | Cumulative cost in USD of a table, set from `RoundTable.status.totalCost` |

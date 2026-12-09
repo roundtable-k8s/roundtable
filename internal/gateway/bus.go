@@ -203,9 +203,13 @@ type BusOption func(ctx context.Context, b *NATSBus) error
 // with ttl when missing) for every task record that reaches a final status.
 func WithUsage(bucket string, ttl time.Duration) BusOption {
 	return func(ctx context.Context, b *NATSBus) error {
+		// Usage recording never fails the bus: without the bucket, tasks
+		// still run and are recorded, only their usage records are missing.
 		st, err := usage.Open(ctx, b.js, bucket, ttl)
 		if err != nil {
-			return err
+			metrics.UsageRecordWriteFailuresTotal.Inc()
+			logf.Log.WithName("usage").Error(err, "Usage bucket unavailable; continuing without usage records", "bucket", bucket)
+			return nil
 		}
 		b.usage = st
 		return nil

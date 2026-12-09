@@ -639,17 +639,41 @@ func TestNATSBusUsageRecords(t *testing.T) {
 	if _, err := bus.kv.Put(ctx, "invoke-old-1", raw); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
+	for i, want := range []int{1, 0} {
 		n, err := bus.BackfillUsage(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		_ = n
+		if n != want {
+			t.Fatalf("backfill pass %d wrote %d records, want %d", i+1, n, want)
+		}
 	}
 	if g, err := st.Get(ctx, "invoke-old-1"); err != nil || g.CostUSD != 9 {
 		t.Fatalf("backfilled usage = %+v, %v", g, err)
 	}
 	if g, _ := st.Get(ctx, "invoke-a-2"); g.CostUSD != 0.25 {
 		t.Fatalf("backfill overwrote usage: %+v", g)
+	}
+}
+
+// A usage bucket that cannot be opened must not stop task delivery.
+func TestNATSBusUsageBucketUnavailable(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	ns := runNATS(t)
+	nc, err := nats.Connect(ns.ClientURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(nc.Close)
+	bus, err := NewNATSBus(ctx, nc, "usage_bad_tasks", time.Hour, WithUsage("not a valid bucket!", time.Hour))
+	if err != nil {
+		t.Fatalf("NewNATSBus failed on an unusable usage bucket: %v", err)
+	}
+	if err := bus.PutRecord(ctx, &TaskRecord{TaskID: "invoke-x-1", Status: TaskSucceeded}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := bus.BackfillUsage(ctx); err != nil || n != 0 {
+		t.Fatalf("backfill = %d, %v", n, err)
 	}
 }
