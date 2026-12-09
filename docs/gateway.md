@@ -653,7 +653,7 @@ proxies don't cut it.
 Lists recent gateway tasks, newest first. The default limit is 20 and the
 maximum is 200.
 
-### `GET /v1/dead-letters?knight=&reason=&state=&limit=`
+### `GET /v1/dead-letters?knight=&reason=&state=&table=&since=&until=&limit=&cursor=`
 
 Lists dead-lettered tasks (see the task contract's dead-letter section), newest
 first, each with its `state` (`open`, `retried` or `resolved`). The limit
@@ -661,6 +661,16 @@ defaults to and is capped at 100. The list omits the original task payload.
 An entry carries `traceId` (32 hex) when the original task had a valid
 `traceparent` header, and omits it otherwise. The entry's `traceId` is
 the same ID the dashboard's "View trace" link uses.
+
+`since` (inclusive) and `until` (exclusive) are RFC 3339 times on the
+dead-lettered time (the last update for records written before that existed).
+`table` keeps one RoundTable's entries. The response adds `nextCursor` while
+more entries follow; send it back as `cursor`. Entry bodies are read for the
+page only (entries are read one by one, so the page stays at 100); a caller
+restricted to some tables has all entries read to check their table. The
+dead-letter stream keeps entries for the RoundTable's
+`spec.nats.deadLetterMaxAge` (30 days by default), so that is how far back the
+list can look. An invalid `since`, `until` or `cursor` is a 400.
 
 ### `GET /v1/dead-letters/{taskId}`
 

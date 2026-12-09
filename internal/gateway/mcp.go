@@ -77,6 +77,8 @@ type ListDeadLettersOutput struct {
 	DeadLetters []*DeadLetterView `json:"deadLetters"`
 	// Total is the number of entries matching the filters, before the limit.
 	Total int `json:"total"`
+	// NextCursor is set when more entries follow; pass it as cursor.
+	NextCursor string `json:"nextCursor,omitempty"`
 }
 
 // GetMissionInput is the input of the get_mission tool.
@@ -205,11 +207,15 @@ func NewMCPServer(svc *Service) *mcp.Server {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "list_dead_letters",
 		Description: "List dead-lettered tasks (lost or failed knight tasks), newest first, with their state: open, retried or resolved. " +
-			"Retry an open one with retry_task.",
+			"Retry an open one with retry_task. Page back through history with since, until (RFC 3339, on the dead-lettered time) and cursor (the previous nextCursor); table narrows to one RoundTable. " +
+			"The dead-letter stream keeps entries for the RoundTable's deadLetterMaxAge (30 days by default), so nothing older is listed.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in DeadLetterFilter) (*mcp.CallToolResult, ListDeadLettersOutput, error) {
-		out, total, err := svc.ListDeadLetters(ctx, in)
-		return nil, ListDeadLettersOutput{DeadLetters: out, Total: total}, err
+		page, err := svc.ListDeadLettersPage(ctx, in)
+		if err != nil {
+			return nil, ListDeadLettersOutput{}, err
+		}
+		return nil, ListDeadLettersOutput{DeadLetters: page.DeadLetters, Total: page.Total, NextCursor: page.NextCursor}, nil
 	})
 
 	mcp.AddTool(s, &mcp.Tool{

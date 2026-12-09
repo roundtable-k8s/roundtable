@@ -18,6 +18,7 @@ package gateway
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +26,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -66,7 +68,11 @@ type DeadLetterFilter struct {
 	Knight string `json:"knight,omitempty" jsonschema:"only dead letters of this knight"`
 	Reason string `json:"reason,omitempty" jsonschema:"only this reason: lost, failed, timeout, usage_limited or refused"`
 	State  string `json:"state,omitempty" jsonschema:"only this state: open, retried or resolved"`
+	Table  string `json:"table,omitempty" jsonschema:"only dead letters of this RoundTable"`
+	Since  string `json:"since,omitempty" jsonschema:"only dead letters dead-lettered at or after this time (RFC 3339)"`
+	Until  string `json:"until,omitempty" jsonschema:"only dead letters dead-lettered before this time (RFC 3339)"`
 	Limit  int    `json:"limit,omitempty" jsonschema:"maximum number of entries to return (default and max 100)"`
+	Cursor string `json:"cursor,omitempty" jsonschema:"opaque cursor: the nextCursor of the previous page"`
 }
 
 // RetryRequest is the body of POST /v1/dead-letters/{taskId}/retry and the
@@ -89,12 +95,75 @@ type RetryResult struct {
 	Knight  string `json:"knight"`
 }
 
+// DeadLetterPage is one page of ListDeadLettersPage.
+type DeadLetterPage struct {
+	DeadLetters []*DeadLetterView
+	// Total is the number of entries matching the filters, before paging.
+	Total int
+	// NextCursor is set when more entries follow this page.
+	NextCursor string
+}
+
+const deadLetterCursorVersion = "v1"
+
+// encodeDeadLetterCursor makes the opaque cursor that resumes after an entry:
+// its dead-lettered time and key, the sort key of the list.
+func encodeDeadLetterCursor(at time.Time, key string) string {
+	return base64.RawURLEncoding.EncodeToString(
+		[]byte(deadLetterCursorVersion + "|" + strconv.FormatInt(at.UnixNano(), 10) + "|" + key))
+}
+
+func decodeDeadLetterCursor(c string) (time.Time, string, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(c)
+	parts := strings.SplitN(string(raw), "|", 3)
+	if err != nil || len(parts) != 3 || parts[0] != deadLetterCursorVersion || parts[2] == "" {
+		return time.Time{}, "", fmt.Errorf("%w: cursor is not valid", ErrInvalid)
+	}
+	n, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil {
+		return time.Time{}, "", fmt.Errorf("%w: cursor is not valid", ErrInvalid)
+	}
+	return time.Unix(0, n), parts[2], nil
+}
+
 // ListDeadLetters returns dead-letter entries, newest first, capped at the
 // limit, and the number of entries matching the filters before the cap.
 func (s *Service) ListDeadLetters(ctx context.Context, f DeadLetterFilter) ([]*DeadLetterView, int, error) {
+	p, err := s.ListDeadLettersPage(ctx, f)
+	if err != nil {
+		return nil, 0, err
+	}
+	return p.DeadLetters, p.Total, nil
+}
+
+// ListDeadLettersPage is ListDeadLetters plus the cursor of the next page.
+// since (inclusive) and until (exclusive) bound the dead-lettered time. The
+// state records are read in one pass, but the entry bodies are read only for
+// the page (plus one probe), except for a table-restricted caller, whose
+// entries are all read to check their table.
+func (s *Service) ListDeadLettersPage(ctx context.Context, f DeadLetterFilter) (*DeadLetterPage, error) {
+	var since, until, curTime time.Time
+	var curKey string
+	var err error
+	if f.Since != "" {
+		if since, err = parseRunTime("since", f.Since); err != nil {
+			return nil, err
+		}
+	}
+	if f.Until != "" {
+		if until, err = parseRunTime("until", f.Until); err != nil {
+			return nil, err
+		}
+	}
+	hasCursor := f.Cursor != ""
+	if hasCursor {
+		if curTime, curKey, err = decodeDeadLetterCursor(f.Cursor); err != nil {
+			return nil, err
+		}
+	}
 	recs, err := s.Bus.DeadLetterRecords(ctx)
 	if err != nil {
-		return nil, 0, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	limit := f.Limit
 	if limit <= 0 || limit > maxDeadLetterListLimit {
@@ -102,43 +171,85 @@ func (s *Service) ListDeadLetters(ctx context.Context, f DeadLetterFilter) ([]*D
 	}
 	ns := s.Opts.Namespace
 	recs = slices.DeleteFunc(recs, func(r DeadLetterRecord) bool {
+		at := deadLetteredTime(r)
 		return !s.deadLetterGranted(ctx, ns, r) ||
 			(f.Knight != "" && r.Knight != f.Knight) ||
 			(f.Reason != "" && string(r.Reason) != f.Reason) ||
-			(f.State != "" && string(r.State) != f.State)
+			(f.State != "" && string(r.State) != f.State) ||
+			(f.Table != "" && !strings.HasPrefix(r.Key, f.Table+".")) ||
+			(!since.IsZero() && at.Before(since)) || (!until.IsZero() && !at.Before(until))
 	})
+	// Entries already read, by subject, so none is read twice.
+	entries := map[string]*deadletter.Entry{}
+	readEntry := func(subject string) (*deadletter.Entry, error) {
+		if e, ok := entries[subject]; ok {
+			return e, nil
+		}
+		e, err := s.Bus.DeadLetterEntry(ctx, subject)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		}
+		entries[subject] = e
+		return e, nil
+	}
+	// The entry's own table is authoritative where the key split is not
+	// (both parts may contain dots).
+	tableOK := func(e *deadletter.Entry) bool {
+		if e == nil || e.Table == "" {
+			return true
+		}
+		return f.Table == "" || e.Table == f.Table
+	}
 	if restricted(ctx) {
-		// The entry's own table is authoritative where the key split is not
-		// (both parts may contain dots).
 		var ferr error
 		recs = slices.DeleteFunc(recs, func(r DeadLetterRecord) bool {
-			e, err := s.Bus.DeadLetterEntry(ctx, r.Subject)
+			e, err := readEntry(r.Subject)
 			if err != nil {
 				ferr = err
 				return true
 			}
-			return e != nil && e.Table != "" && !s.tableGranted(ctx, ns, e.Table)
+			return !tableOK(e) || (e != nil && e.Table != "" && !s.tableGranted(ctx, ns, e.Table))
 		})
 		if ferr != nil {
-			return nil, 0, fmt.Errorf("%w: %v", ErrUnavailable, ferr)
+			return nil, ferr
 		}
 	}
-	slices.SortFunc(recs, func(a, b DeadLetterRecord) int { return deadLetteredTime(b).Compare(deadLetteredTime(a)) })
+	slices.SortFunc(recs, func(a, b DeadLetterRecord) int {
+		if c := deadLetteredTime(b).Compare(deadLetteredTime(a)); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Key, b.Key)
+	})
 	total := len(recs)
-	if len(recs) > limit {
-		recs = recs[:limit]
-	}
-	out := make([]*DeadLetterView, 0, len(recs))
+	out := make([]*DeadLetterView, 0, min(len(recs), limit+1))
+	var lastAt time.Time
+	var lastKey string
 	for _, r := range recs {
-		e, err := s.Bus.DeadLetterEntry(ctx, r.Subject)
+		at := deadLetteredTime(r)
+		if hasCursor {
+			// Newest first, then by key: skip everything up to the cursor.
+			if cmp := at.Compare(curTime); cmp > 0 || (cmp == 0 && r.Key <= curKey) {
+				continue
+			}
+		}
+		e, err := readEntry(r.Subject)
 		if err != nil {
-			return nil, 0, fmt.Errorf("%w: %v", ErrUnavailable, err)
+			return nil, err
+		}
+		if !tableOK(e) {
+			total-- // the key looked like the table, the entry says otherwise
+			continue
+		}
+		if len(out) == limit {
+			// One more entry matched: there is a next page.
+			return &DeadLetterPage{DeadLetters: out, Total: total, NextCursor: encodeDeadLetterCursor(lastAt, lastKey)}, nil
 		}
 		v := deadLetterView(r, e)
 		v.Task = nil // the list stays small; GET one for the payload
 		out = append(out, v)
+		lastAt, lastKey = at, r.Key
 	}
-	return out, total, nil
+	return &DeadLetterPage{DeadLetters: out, Total: total}, nil
 }
 
 // deadLetteredTime is when the entry was dead-lettered, falling back to the
@@ -376,7 +487,8 @@ func isRuneStart(b byte) bool { return b&0xC0 != 0x80 }
 
 func (s *Service) handleListDeadLetters(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	f := DeadLetterFilter{Knight: q.Get("knight"), Reason: q.Get("reason"), State: q.Get("state")}
+	f := DeadLetterFilter{Knight: q.Get("knight"), Reason: q.Get("reason"), State: q.Get("state"),
+		Table: q.Get("table"), Since: q.Get("since"), Until: q.Get("until"), Cursor: q.Get("cursor")}
 	limit, err := queryInt(r, "limit")
 	if err != nil {
 		writeError(w, err)
@@ -385,12 +497,16 @@ func (s *Service) handleListDeadLetters(w http.ResponseWriter, r *http.Request) 
 	if limit != nil {
 		f.Limit = *limit
 	}
-	out, total, err := s.ListDeadLetters(r.Context(), f)
+	page, err := s.ListDeadLettersPage(r.Context(), f)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"deadLetters": out, "total": total})
+	resp := map[string]any{"deadLetters": page.DeadLetters, "total": page.Total}
+	if page.NextCursor != "" {
+		resp["nextCursor"] = page.NextCursor
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Service) handleGetDeadLetter(w http.ResponseWriter, r *http.Request) {
