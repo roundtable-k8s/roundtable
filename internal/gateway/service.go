@@ -20,12 +20,14 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -574,34 +576,93 @@ type TaskFilter struct {
 	RunID  string     `json:"runId,omitempty" jsonschema:"only tasks of this conversation (runId)"`
 	Status TaskStatus `json:"status,omitempty" jsonschema:"only tasks in this status: pending, succeeded or failed"`
 	Limit  int        `json:"limit,omitempty" jsonschema:"maximum number of tasks to return (default 20, max 200)"`
+	Since  string     `json:"since,omitempty" jsonschema:"only tasks created at or after this time (RFC 3339)"`
+	Until  string     `json:"until,omitempty" jsonschema:"only tasks created before this time (RFC 3339)"`
+	Cursor string     `json:"cursor,omitempty" jsonschema:"opaque cursor: the nextCursor of the previous page"`
+}
+
+// TaskPage is one page of ListTasksPage.
+type TaskPage struct {
+	Tasks []*TaskRecord
+	// NextCursor is set when more tasks follow this page.
+	NextCursor string
+}
+
+const taskCursorVersion = "v1"
+
+func encodeTaskCursor(created time.Time, id string) string {
+	return base64.RawURLEncoding.EncodeToString(
+		[]byte(taskCursorVersion + "|" + strconv.FormatInt(created.UnixNano(), 10) + "|" + id))
+}
+
+func decodeTaskCursor(c string) (time.Time, string, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(c)
+	parts := strings.SplitN(string(raw), "|", 3)
+	if err != nil || len(parts) != 3 || parts[0] != taskCursorVersion || parts[2] == "" {
+		return time.Time{}, "", fmt.Errorf("%w: cursor is not valid", ErrInvalid)
+	}
+	n, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil {
+		return time.Time{}, "", fmt.Errorf("%w: cursor is not valid", ErrInvalid)
+	}
+	return time.Unix(0, n), parts[2], nil
 }
 
 // ListTasks returns recorded tasks, newest first. Records are as stored:
 // call GetTask to refresh a pending one.
 func (s *Service) ListTasks(ctx context.Context, f TaskFilter) ([]*TaskRecord, error) {
-	recs, err := s.Bus.ListRecords(ctx)
+	p, err := s.ListTasksPage(ctx, f)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, err
+	}
+	return p.Tasks, nil
+}
+
+// ListTasksPage is ListTasks plus the cursor of the next page. since
+// (inclusive) and until (exclusive) bound the creation time. The bucket's
+// entries are read but only the records of the page (plus one probe for the
+// next page) are fully decoded.
+func (s *Service) ListTasksPage(ctx context.Context, f TaskFilter) (*TaskPage, error) {
+	q := RecordQuery{}
+	var err error
+	if f.Since != "" {
+		if q.Since, err = parseRunTime("since", f.Since); err != nil {
+			return nil, err
+		}
+	}
+	if f.Until != "" {
+		if q.Until, err = parseRunTime("until", f.Until); err != nil {
+			return nil, err
+		}
+	}
+	if f.Cursor != "" {
+		q.HasAfter = true
+		if q.AfterTime, q.AfterID, err = decodeTaskCursor(f.Cursor); err != nil {
+			return nil, err
+		}
 	}
 	limit := f.Limit
 	if limit <= 0 {
 		limit = defaultListLimit
 	}
 	limit = min(limit, maxListLimit)
-	out := make([]*TaskRecord, 0, min(len(recs), limit))
-	for _, r := range recs {
-		if (f.Knight != "" && r.Knight != f.Knight) ||
-			(f.RunID != "" && r.RunID != f.RunID) ||
-			(f.Status != "" && r.Status != f.Status) || !s.taskGranted(ctx, r) {
-			continue
-		}
-		out = append(out, r)
+	q.Limit = limit + 1
+	q.Match = func(r *TaskRecord) bool {
+		return (f.Knight == "" || r.Knight == f.Knight) &&
+			(f.RunID == "" || r.RunID == f.RunID) &&
+			(f.Status == "" || r.Status == f.Status) && s.taskGranted(ctx, r)
 	}
-	slices.SortFunc(out, func(a, b *TaskRecord) int { return b.CreatedAt.Compare(a.CreatedAt) })
-	if len(out) > limit {
-		out = out[:limit]
+	recs, err := s.Bus.ListRecordsPage(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
-	return out, nil
+	page := &TaskPage{Tasks: recs}
+	if len(recs) > limit {
+		page.Tasks = recs[:limit]
+		last := page.Tasks[limit-1]
+		page.NextCursor = encodeTaskCursor(last.CreatedAt, last.TaskID)
+	}
+	return page, nil
 }
 
 // complete fills rec from a result message and stores it. A malformed result

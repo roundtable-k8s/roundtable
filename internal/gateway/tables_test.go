@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -113,6 +114,31 @@ func (b *tableBus) ListRecords(context.Context) ([]*TaskRecord, error) {
 	for _, r := range b.recs {
 		cp := *r
 		out = append(out, &cp)
+	}
+	return out, nil
+}
+
+func (b *tableBus) ListRecordsPage(ctx context.Context, q RecordQuery) ([]*TaskRecord, error) {
+	recs, _ := b.ListRecords(ctx)
+	slices.SortFunc(recs, func(a, c *TaskRecord) int {
+		if n := c.CreatedAt.Compare(a.CreatedAt); n != 0 {
+			return n
+		}
+		return strings.Compare(c.TaskID, a.TaskID)
+	})
+	var out []*TaskRecord
+	for _, r := range recs {
+		if (!q.Since.IsZero() && r.CreatedAt.Before(q.Since)) || (!q.Until.IsZero() && !r.CreatedAt.Before(q.Until)) ||
+			(q.Match != nil && !q.Match(r)) {
+			continue
+		}
+		if cmp := r.CreatedAt.Compare(q.AfterTime); q.HasAfter && (cmp > 0 || (cmp == 0 && r.TaskID >= q.AfterID)) {
+			continue
+		}
+		out = append(out, r)
+		if q.Limit > 0 && len(out) >= q.Limit {
+			break
+		}
 	}
 	return out, nil
 }
@@ -454,4 +480,45 @@ func (b deskBearer) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	r.Header.Set("Authorization", "Bearer "+deskToken)
 	return b.rt.RoundTrip(r)
+}
+
+func TestListTasksPaging(t *testing.T) {
+	t.Parallel()
+	base := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	bus := &tableBus{}
+	for i := range 45 {
+		bus.recs = append(bus.recs, &TaskRecord{TaskID: fmt.Sprintf("t%02d", i), Knight: "k",
+			CreatedAt: base.Add(time.Duration(i/3) * time.Minute)})
+	}
+	svc := NewService(&Resolver{}, bus, Options{}, logr.Discard())
+	f := TaskFilter{Limit: 10, Since: base.Add(2 * time.Minute).Format(time.RFC3339),
+		Until: base.Add(12 * time.Minute).Format(time.RFC3339)}
+	seen := map[string]bool{}
+	for pages := 0; ; pages++ {
+		p, err := svc.ListTasksPage(t.Context(), f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range p.Tasks {
+			if seen[r.TaskID] {
+				t.Fatalf("%s listed twice", r.TaskID)
+			}
+			seen[r.TaskID] = true
+		}
+		if p.NextCursor == "" {
+			break
+		}
+		if pages > 10 {
+			t.Fatal("too many pages")
+		}
+		f.Cursor = p.NextCursor
+	}
+	if len(seen) != 30 {
+		t.Errorf("saw %d tasks, want 30", len(seen))
+	}
+	for _, f := range []TaskFilter{{Since: "yesterday"}, {Until: "x"}, {Cursor: "!!!"}} {
+		if _, err := svc.ListTasksPage(t.Context(), f); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%+v: err = %v, want ErrInvalid", f, err)
+		}
+	}
 }

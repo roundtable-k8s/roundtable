@@ -64,6 +64,8 @@ type GetTaskInput struct {
 // ListTasksOutput is the output of the list_tasks tool.
 type ListTasksOutput struct {
 	Tasks []*TaskRecord `json:"tasks"`
+	// NextCursor is set when more tasks follow; pass it as cursor.
+	NextCursor string `json:"nextCursor,omitempty"`
 }
 
 // GetDeadLetterInput is the input of the get_dead_letter tool.
@@ -195,11 +197,14 @@ func NewMCPServer(svc *Service) *mcp.Server {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_tasks",
-		Description: "List recent tasks started through this gateway, newest first.",
+		Description: "List recent tasks started through this gateway, newest first. Page back through history with since, until (RFC 3339, on creation time) and cursor (the previous nextCursor).",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in TaskFilter) (*mcp.CallToolResult, ListTasksOutput, error) {
-		tasks, err := svc.ListTasks(ctx, in)
-		return nil, ListTasksOutput{Tasks: tasks}, err
+		page, err := svc.ListTasksPage(ctx, in)
+		if err != nil {
+			return nil, ListTasksOutput{}, err
+		}
+		return nil, ListTasksOutput{Tasks: page.Tasks, NextCursor: page.NextCursor}, nil
 	})
 
 	mcp.AddTool(s, &mcp.Tool{

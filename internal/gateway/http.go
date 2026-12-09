@@ -207,7 +207,8 @@ func (s *Service) handleGetTask(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) handleListTasks(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	f := TaskFilter{Knight: q.Get("knight"), RunID: q.Get("runId"), Status: TaskStatus(q.Get("status"))}
+	f := TaskFilter{Knight: q.Get("knight"), RunID: q.Get("runId"), Status: TaskStatus(q.Get("status")),
+		Since: q.Get("since"), Until: q.Get("until"), Cursor: q.Get("cursor")}
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
@@ -216,12 +217,16 @@ func (s *Service) handleListTasks(w http.ResponseWriter, r *http.Request) {
 		}
 		f.Limit = n
 	}
-	tasks, err := s.ListTasks(r.Context(), f)
+	page, err := s.ListTasksPage(r.Context(), f)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"tasks": tasks})
+	resp := map[string]any{"tasks": page.Tasks}
+	if page.NextCursor != "" {
+		resp["nextCursor"] = page.NextCursor
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Service) handleStartMission(w http.ResponseWriter, r *http.Request) {
