@@ -96,16 +96,18 @@ func gatewayNATSOptions(creds nats.Option) []nats.Option {
 }
 
 func main() {
+	var usageBucket string
+	var usageTTL time.Duration
 	var (
-		listen, metricsListen, natsURL, tokenFile, namespace, allowed, bucket, usageBucket, defaultImage, apiVersion string
-		defaultTimeout, maxTimeout, taskTTL, usageTTL, runTTL, scheduleRetention                                     time.Duration
-		maxInFlight, maxStreams                                                                                      int
-		missionsEnabled, allowSkillGeneration, runsEnabled, hooksEnabled, saAuth, clientSecrets                      bool
-		schedulesEnabled, scheduleRunsEnabled, snapshotsEnabled                                                      bool
-		saAudience, saNamespaces, natsCreds                                                                          string
-		maxBudgetUSD, hookRate, saReviewRate                                                                         float64
-		maxMissionTTL, maxMissionTimeout, hookBurst, saReviewBurst                                                   int
-		hookMaxBody                                                                                                  int64
+		listen, metricsListen, natsURL, tokenFile, namespace, allowed, bucket, defaultImage, apiVersion string
+		defaultTimeout, maxTimeout, taskTTL, runTTL, scheduleRetention                                  time.Duration
+		maxInFlight, maxStreams                                                                         int
+		missionsEnabled, allowSkillGeneration, runsEnabled, hooksEnabled, saAuth, clientSecrets         bool
+		schedulesEnabled, scheduleRunsEnabled, snapshotsEnabled                                         bool
+		saAudience, saNamespaces, natsCreds                                                             string
+		maxBudgetUSD, hookRate, saReviewRate                                                            float64
+		maxMissionTTL, maxMissionTimeout, hookBurst, saReviewBurst                                      int
+		hookMaxBody                                                                                     int64
 	)
 	flag.StringVar(&listen, "listen", ":8080", "Address the HTTP API and MCP endpoint listen on.")
 	flag.StringVar(&metricsListen, "metrics-listen", "",
@@ -119,7 +121,8 @@ func main() {
 	flag.StringVar(&allowed, "allowed-namespaces", "",
 		"Comma-separated extra namespaces callers may target (\"*\" for any). The default namespace is always allowed.")
 	flag.StringVar(&bucket, "task-bucket", "roundtable_gateway_tasks", "NATS KV bucket for task records.")
-	flag.StringVar(&usageBucket, "usage-bucket", usage.DefaultBucket, "NATS KV bucket for usage records of finished tasks.")
+	flag.StringVar(&usageBucket, "usage-bucket", usage.DefaultBucket,
+		"NATS KV bucket for usage records of finished tasks.")
 	flag.DurationVar(&usageTTL, "usage-ttl", usage.DefaultTTL, "How long usage records are kept.")
 	flag.DurationVar(&taskTTL, "task-ttl", 7*24*time.Hour, "How long task records are kept.")
 	flag.DurationVar(&defaultTimeout, "default-timeout", 60*time.Second,
