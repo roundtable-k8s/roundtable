@@ -163,3 +163,49 @@ func TestObserveFinishedStepsSkipsRepeatsAndUntimedSteps(t *testing.T) {
 		t.Errorf("untimed step observed %d times", c)
 	}
 }
+
+// Run copies of one template count under the template's name; a Chain run
+// directly keeps its own name (#1215).
+func TestChainRunMetricsUseTemplateName(t *testing.T) {
+	ctx := context.Background()
+	start := metav1.NewTime(time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC))
+	end := metav1.NewTime(start.Add(5 * time.Second))
+	table := "tbl-metrics-template"
+	r := &ChainReconciler{Recorder: record.NewFakeRecorder(10)}
+
+	run := func(name, template string) {
+		chain := &aiv1alpha1.Chain{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
+			Spec:       aiv1alpha1.ChainSpec{RoundTableRef: aiv1alpha1.LocalRef(table)},
+		}
+		if template != "" {
+			chain.Annotations = map[string]string{aiv1alpha1.AnnotationRunTemplate: template}
+		}
+		chain.Status.StepStatuses = []aiv1alpha1.ChainStepStatus{
+			{Name: "plan", Phase: aiv1alpha1.ChainStepPhaseSucceeded, StartedAt: &start, CompletedAt: &end},
+		}
+		r.observeFinishedSteps(ctx, chain, map[string]aiv1alpha1.ChainStepPhase{"plan": aiv1alpha1.ChainStepPhaseRunning})
+		r.completeRun(ctx, chain, nil)
+	}
+	run("pipe-tpl-1", "pipe-tpl")
+	run("pipe-tpl-2", "pipe-tpl")
+	run("direct-chain", "")
+
+	if got := runCounter(table, "pipe-tpl", "succeeded"); got != 2 {
+		t.Errorf("template runs = %v, want 2", got)
+	}
+	if got := runCounter(table, "direct-chain", "succeeded"); got != 1 {
+		t.Errorf("direct run = %v, want 1", got)
+	}
+	for _, n := range []string{"pipe-tpl-1", "pipe-tpl-2"} {
+		if got := runCounter(table, n, "succeeded"); got != 0 {
+			t.Errorf("run copy name %q used as chain label (%v)", n, got)
+		}
+	}
+	if c, _ := stepDurationSamples(t, table, "pipe-tpl", "plan", "succeeded"); c != 2 {
+		t.Errorf("step duration samples under template = %d, want 2", c)
+	}
+	if c, _ := stepDurationSamples(t, table, "pipe-tpl-1", "plan", "succeeded"); c != 0 {
+		t.Errorf("step duration recorded under run copy name")
+	}
+}
