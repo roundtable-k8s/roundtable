@@ -299,3 +299,14 @@ The owner made the pick after reading the desk comparison and the Tempo trial re
 - **First rollout on the owner's cluster: the dev table and the cluster table only.** The personal table stays off (`spec.telemetry.disabled: true`) "until access and retention have been lived with, because its prompts hold notes, feeds and finance."
 - **Retention: 14 days**, one global setting.
 - Still open on #385: VictoriaTraces has had no live trial with Round Table's spans (the Tempo trial, #768, is the template). The design doc's shortlist and "Both?" sections are now replaced by the decision (#1188), which also adds VictoriaLogs for Claude Code's prompt and reply log events.
+
+### 34. Dashboard history: narrow charts in the dashboard, no reliance on Grafana
+*2026-12-09, given by the owner for roundtable-k8s/roundtable-ui#752. Status: Standing. Affects roundtable-k8s/roundtable-ui#752, #753, #754, #755, #756, #758, #760 and #1203 here.*
+
+The history epic asked whether trends are drawn in the dashboard or each page links to the Grafana dashboards the chart already ships; the linking option rested on principle 9 and decision 30. The owner chose charts in the dashboard, kept narrow: "Narrow charts, I don't want to inject any reliance on grafana if at all possible as its yet another external dependancy."
+
+- **The dashboard's history works with Prometheus alone.** The epic adds no Grafana link and no Grafana requirement, and no Grafana link stands in for a page that is not built yet.
+- **Built first: the history endpoints and the knight trends** (roundtable-k8s/roundtable-ui#753, #754).
+- **Held until the owner has seen the knight trends in use:** queue and scaling history, chain trends, and trigger and dead-letter trends (roundtable-k8s/roundtable-ui#755, #756, #758, #760). They stay open.
+- Existing optional links (`GRAFANA_QUEUE_URL`, trace links) stay as they are. The Grafana dashboards in the chart are not affected.
+- Still open on the epic, and the owner's: how far back trends go (14 days today) and records older than the gateway keeps.
