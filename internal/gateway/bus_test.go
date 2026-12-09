@@ -615,7 +615,7 @@ func TestNATSBusUsageRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.Kind != usage.KindTask || got.CostUSD != 1.5 || got.Tokens != (usage.Tokens{Input: 1, Output: 2, CacheRead: 3, CacheWrite: 4}) ||
-		got.Status != "succeeded" || got.ToolCalls != 3 || got.Table != "t" || !got.CompletedAt.Equal(done) {
+		got.Status != string(TaskSucceeded) || got.ToolCalls != 3 || got.Table != "t" || !got.CompletedAt.Equal(done) {
 		t.Fatalf("usage = %+v", got)
 	}
 	// a failed task keeps its outcome
@@ -623,7 +623,7 @@ func TestNATSBusUsageRecords(t *testing.T) {
 	if err := bus.PutRecord(ctx, failed); err != nil {
 		t.Fatal(err)
 	}
-	if g, err := st.Get(ctx, "invoke-a-2"); err != nil || g.Status != "failed" || g.CostUSD != 0.25 {
+	if g, err := st.Get(ctx, "invoke-a-2"); err != nil || g.Status != string(TaskFailed) || g.CostUSD != 0.25 {
 		t.Fatalf("failed usage = %+v, %v", g, err)
 	}
 	// deleting the task record keeps the usage record
