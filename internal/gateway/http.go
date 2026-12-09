@@ -451,7 +451,8 @@ func writeRun(w http.ResponseWriter, rec *RunRecord) {
 func (s *Service) handleListRuns(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := RunFilter{Namespace: q.Get("namespace"), Chain: q.Get("chain"), Phase: q.Get("phase"),
-		Source: q.Get("source"), Issue: q.Get("issue")}
+		Source: q.Get("source"), Issue: q.Get("issue"),
+		Since: q.Get("since"), Until: q.Get("until"), Cursor: q.Get("cursor")}
 	if v := q.Get("active"); v != "" {
 		active, err := strconv.ParseBool(v)
 		if err != nil {
@@ -468,12 +469,16 @@ func (s *Service) handleListRuns(w http.ResponseWriter, r *http.Request) {
 	if limit != nil {
 		f.Limit = *limit
 	}
-	runs, err := s.ListRuns(r.Context(), f)
+	page, err := s.ListRunsPage(r.Context(), f)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"runs": runs})
+	resp := map[string]any{"runs": page.Runs}
+	if page.NextCursor != "" {
+		resp["nextCursor"] = page.NextCursor
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Service) handleListSchedules(w http.ResponseWriter, r *http.Request) {

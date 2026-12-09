@@ -496,6 +496,18 @@ test keeps it in sync with the routes the gateway serves.
 curl -H "Authorization: Bearer $TOKEN" http://roundtable-gateway/openapi.json
 ```
 
+### Paging shape of lists
+
+List endpoints that page share one shape (`GET /v1/runs` first; tasks and
+dead letters follow it):
+
+- `since` (inclusive) and `until` (exclusive): RFC 3339 times on the entry's
+  creation time.
+- `limit`: page size, capped by the endpoint (200 for runs).
+- `cursor`: opaque; send the previous response's `nextCursor` unchanged.
+  `nextCursor` is omitted on the last page.
+- Entries come newest first. An invalid `since`, `until` or `cursor` is a 400.
+
 ### `POST /v1/knights/{name}/invoke`
 
 Request body fields:
@@ -1052,10 +1064,23 @@ read from the Chain every second or two, so a step that starts and finishes
 between two reads is reported only as its latest phase. Activity is not
 replayed, as for tasks.
 
-### `GET /v1/runs?namespace=&chain=&phase=&source=&active=&issue=&limit=`
+### `GET /v1/runs?namespace=&chain=&phase=&source=&active=&issue=&since=&until=&limit=&cursor=`
 
-`{"runs": [...]}`: runs newest first, without `steps` and
+`{"runs": [...], "nextCursor": "..."}`: runs newest first, without `steps` and
 `output` (get one run for those). `limit` defaults to 20, at most 200.
+
+- `since` (inclusive) and `until` (exclusive) are RFC 3339 times on the run's
+  creation time. `cursor` is the opaque `nextCursor` of the previous page; the
+  page is stable while runs are created during paging. `nextCursor` is present
+  only when more runs follow. An invalid `since`, `until` or `cursor` is a 400.
+- The time range and cursor are applied before a run's record is built, so
+  that work is proportional to the page. Runs are Chain objects and the
+  Kubernetes list cannot be bounded by time, so the gateway still reads and
+  sorts all the runs of the chosen source in the namespace.
+- Look-back is limited by retention: finished gateway-started run copies are
+  deleted after `gateway.runTTL` (24h by default); schedule runs are kept for
+  `gateway.scheduleRuns.resultRetention` (720h by default). Use `source=all`
+  for a history view: the default `gateway` hides trigger and pickup runs.
 
 - `source=gateway|trigger|pickup|all` picks which runs are listed; the default
   `gateway` lists the runs started through the gateway, as before.

@@ -162,6 +162,14 @@ func listOp(summary, tag, key, item string, params ...obj) obj {
 	}
 }
 
+// withNextCursor adds the optional paging cursor to a list operation's 200 response.
+func withNextCursor(op obj) obj {
+	schema := op["responses"].(obj)["200"].(obj)["content"].(obj)["application/json"].(obj)["schema"].(obj)
+	schema["properties"].(obj)["nextCursor"] = obj{"type": "string",
+		"description": "Present when more rows follow; pass it as cursor to get the next page."}
+	return op
+}
+
 // withListTotal adds the matching-entries count to a list operation's 200 response.
 func withListTotal(op obj) obj {
 	schema := op["responses"].(obj)["200"].(obj)["content"].(obj)["application/json"].(obj)["schema"].(obj)
@@ -309,14 +317,17 @@ var openAPIOperations = map[string]obj{
 				"content": obj{"application/json": obj{"schema": schemaRef("Run")}}},
 		}, "400", "401", "403", "404", "409", "429", "503"),
 	},
-	"GET /v1/runs": listOp("List chain runs", "runs", "runs", "Run",
+	"GET /v1/runs": withNextCursor(listOp("List chain runs", "runs", "runs", "Run",
 		queryParam("namespace", "Namespace to list; omit for the default."),
 		queryParam("chain", "Only runs of this chain."),
 		queryParam("phase", "Only runs in this phase, e.g. Running, Succeeded or Failed."),
 		queryParam("source", "Which runs: gateway (default), trigger, pickup or all."),
 		queryParam("active", "true: only runs that are Running or Pending."),
 		queryParam("issue", "Only runs of this picked-up issue, as owner/repo#number."),
-		queryInteger("limit", "Maximum number of runs (default 20, max 200).")),
+		queryParam("since", "Only runs created at or after this time (RFC 3339)."),
+		queryParam("until", "Only runs created before this time (RFC 3339)."),
+		queryParam("cursor", "Opaque cursor: the nextCursor of the previous page."),
+		queryInteger("limit", "Maximum number of runs (default 20, max 200)."))),
 	"GET /v1/runs/{namespace}/{run}": {
 		"summary": "Get a chain run", "tags": []any{"runs"},
 		"parameters": []any{pathParam("namespace", "Run namespace."), pathParam("run", "Run name."), waitSecondsParam},

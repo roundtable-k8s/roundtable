@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -203,6 +204,46 @@ type RunFilter struct {
 	Source    string `json:"source,omitempty" jsonschema:"which runs: gateway (default), trigger, pickup or all"`
 	Active    bool   `json:"active,omitempty" jsonschema:"only runs that are Running or Pending"`
 	Issue     string `json:"issue,omitempty" jsonschema:"only runs of this picked-up issue, as owner/repo#number"`
+	Since     string `json:"since,omitempty" jsonschema:"only runs created at or after this time (RFC 3339)"`
+	Until     string `json:"until,omitempty" jsonschema:"only runs created before this time (RFC 3339)"`
+	Cursor    string `json:"cursor,omitempty" jsonschema:"opaque cursor: the nextCursor of the previous page"`
+}
+
+// RunPage is one page of ListRunsPage.
+type RunPage struct {
+	Runs []*RunRecord
+	// NextCursor is set when more runs follow this page.
+	NextCursor string
+}
+
+const runCursorVersion = "v1"
+
+// encodeRunCursor makes the opaque cursor that resumes after a run: the
+// creation time and name, the sort key of the list.
+func encodeRunCursor(created time.Time, name string) string {
+	return base64.RawURLEncoding.EncodeToString(
+		[]byte(runCursorVersion + "|" + strconv.FormatInt(created.UnixNano(), 10) + "|" + name))
+}
+
+func decodeRunCursor(c string) (time.Time, string, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(c)
+	parts := strings.SplitN(string(raw), "|", 3)
+	if err != nil || len(parts) != 3 || parts[0] != runCursorVersion || parts[2] == "" {
+		return time.Time{}, "", fmt.Errorf("%w: cursor is not valid", ErrInvalid)
+	}
+	n, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil {
+		return time.Time{}, "", fmt.Errorf("%w: cursor is not valid", ErrInvalid)
+	}
+	return time.Unix(0, n), parts[2], nil
+}
+
+func parseRunTime(name, v string) (time.Time, error) {
+	t, err := time.Parse(time.RFC3339, v)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%w: %s must be an RFC 3339 time", ErrInvalid, name)
+	}
+	return t, nil
 }
 
 // RunsEnabled reports whether the chain-run endpoints are served.
@@ -229,6 +270,9 @@ func isRun(c *aiv1alpha1.Chain) bool {
 
 // record is runRecord plus the time-relative fields.
 func (s *Service) record(c *aiv1alpha1.Chain, withSteps bool) *RunRecord {
+	if s.onRecord != nil {
+		s.onRecord()
+	}
 	r := runRecord(c, withSteps)
 	now := s.now()
 	age := max(int64(now.Sub(r.CreatedAt)/time.Second), 0)
@@ -569,12 +613,43 @@ func (s *Service) cancelRun(ctx context.Context, namespace, name, reason string,
 // ListRuns lists runs of the filter's source (default gateway) in a namespace, newest first, without
 // step details (get one run for those).
 func (s *Service) ListRuns(ctx context.Context, f RunFilter) ([]*RunRecord, error) {
+	p, err := s.ListRunsPage(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	return p.Runs, nil
+}
+
+// ListRunsPage is ListRuns plus the cursor of the next page. since (inclusive)
+// and until (exclusive) bound the creation time; both and the cursor are
+// applied before a record is built, so the cost of the record work is the
+// page. The Kubernetes list itself cannot be bounded by time (Chains are
+// listed by label only), so the whole namespace is still read and sorted.
+func (s *Service) ListRunsPage(ctx context.Context, f RunFilter) (*RunPage, error) {
 	if !s.RunsEnabled() {
 		return nil, errRunsDisabled
 	}
 	ns, err := s.namespace(f.Namespace)
 	if err != nil {
 		return nil, err
+	}
+	var since, until, curTime time.Time
+	var curName string
+	if f.Since != "" {
+		if since, err = parseRunTime("since", f.Since); err != nil {
+			return nil, err
+		}
+	}
+	if f.Until != "" {
+		if until, err = parseRunTime("until", f.Until); err != nil {
+			return nil, err
+		}
+	}
+	hasCursor := f.Cursor != ""
+	if hasCursor {
+		if curTime, curName, err = decodeRunCursor(f.Cursor); err != nil {
+			return nil, err
+		}
 	}
 	source := strings.ToLower(f.Source)
 	switch source {
@@ -613,14 +688,26 @@ func (s *Service) ListRuns(ctx context.Context, f RunFilter) ([]*RunRecord, erro
 		}
 		return strings.Compare(a.Name, b.Name)
 	})
-	out := make([]*RunRecord, 0, min(len(items), limit))
+	out := make([]*RunRecord, 0, min(len(items), limit+1))
 	for i := range items {
-		// The label selector keeps unlabelled Chains out; isRun still drops a
-		// Chain whose label value is not a known run source.
-		if (source == sourceAll && !isRun(&items[i])) || !s.chainGranted(ctx, &items[i]) {
+		c := &items[i]
+		// Cheap filters first: the time range and the cursor need no record.
+		created := c.CreationTimestamp.Time
+		if (!since.IsZero() && created.Before(since)) || (!until.IsZero() && !created.Before(until)) {
 			continue
 		}
-		r := s.record(&items[i], false)
+		if hasCursor {
+			// Newest first, then by name: skip everything up to the cursor.
+			if cmp := created.Compare(curTime); cmp > 0 || (cmp == 0 && c.Name <= curName) {
+				continue
+			}
+		}
+		// The label selector keeps unlabelled Chains out; isRun still drops a
+		// Chain whose label value is not a known run source.
+		if (source == sourceAll && !isRun(c)) || !s.chainGranted(ctx, c) {
+			continue
+		}
+		r := s.record(c, false)
 		if (f.Chain != "" && r.Chain != f.Chain) || (f.Phase != "" && !strings.EqualFold(r.Phase, f.Phase)) {
 			continue
 		}
@@ -631,11 +718,19 @@ func (s *Service) ListRuns(ctx context.Context, f RunFilter) ([]*RunRecord, erro
 			continue
 		}
 		out = append(out, r)
-		if len(out) == limit {
+		if len(out) > limit {
 			break
 		}
 	}
-	return out, nil
+	page := &RunPage{Runs: out}
+	if len(out) > limit {
+		// One more run matched: there is a next page, resuming after the last
+		// run of this one.
+		page.Runs = out[:limit]
+		last := page.Runs[limit-1]
+		page.NextCursor = encodeRunCursor(last.CreatedAt, last.Run)
+	}
+	return page, nil
 }
 
 // waitRun polls the run until it is done or the wait ends, then returns its
