@@ -399,7 +399,7 @@ func (r *ChainReconciler) observeFinishedSteps(ctx context.Context, chain *aiv1a
 		if !resolved {
 			table, resolved = r.chainTable(ctx, chain), true
 		}
-		metrics.ChainStepDurationSeconds.WithLabelValues(table, chain.Name, ss.Name, strings.ToLower(string(ss.Phase))).
+		metrics.ChainStepDurationSeconds.WithLabelValues(table, metricsChainName(chain), ss.Name, strings.ToLower(string(ss.Phase))).
 			Observe(ss.CompletedAt.Sub(ss.StartedAt.Time).Seconds())
 	}
 }
