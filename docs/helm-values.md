@@ -269,6 +269,8 @@ Note: `helm template` has no cluster to `lookup`, so it renders a fresh random t
 | `gateway.maxStreams` | int | `64` | Concurrently open event streams (`GET .../events`) per replica (429 beyond); `0` = unlimited |
 | `gateway.taskBucket` | string | `roundtable_gateway_tasks` | NATS KV bucket for task records (also of Triggers with a knight target) |
 | `gateway.taskTTL` | duration | `168h` | How long task records are kept |
+| `gateway.usageBucket` | string | `roundtable_usage` | NATS KV bucket for usage records, one per finished task (keyed by task id; cost, tokens by type, outcome, no prompt or output) |
+| `gateway.usageTTL` | duration | `720h` | How long usage records are kept (30 days); they outlive the task record |
 | `gateway.scheduleRuns.enabled` | bool | `true` | Serve a schedule's run history and results (`GET /v1/schedules/{namespace}/{name}/runs`, `.../runs/{run}`) and let the gateway `get` Triggers ([gateway.md](gateway.md#schedule-run-history)) |
 | `gateway.scheduleRuns.resultRetention` | duration | `720h` | How long the results of a schedule's runs stay readable: raises the task bucket TTL to at least this and keeps finished chain runs of schedule Triggers at least this long ([gateway.md](gateway.md#how-long-results-stay-readable)) |
 | `gateway.knightSnapshots.enabled` | bool | `false` | Serve `POST /v1/knights/{name}/snapshot` and the `snapshot_knight` tool, and let the gateway `get` and `patch` Knights. When off the route answers `403` and the tool is not listed; listing snapshots is unaffected. When on, a ValidatingAdmissionPolicy lets the gateway change only the snapshot annotations (needs Kubernetes 1.30+; [gateway.md](gateway.md#knight-snapshots)) |

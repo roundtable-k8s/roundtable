@@ -24,6 +24,7 @@ import (
 	"time"
 
 	natspkg "github.com/roundtable-k8s/roundtable/pkg/nats"
+	"github.com/roundtable-k8s/roundtable/pkg/usage"
 )
 
 // TaskStatus is the lifecycle state of an invoked task.
@@ -131,6 +132,27 @@ type TaskRecord struct {
 
 // Done reports whether the task has a result.
 func (r *TaskRecord) Done() bool { return r.Status != TaskPending }
+
+// UsageOf returns the usage record of a task record: its cost, tokens and
+// outcome, nothing of its prompt, output or error. CompletedAt falls back to
+// CreatedAt for a record that has none.
+func UsageOf(r *TaskRecord) *usage.Record {
+	u := &usage.Record{
+		TaskID: r.TaskID, Kind: usage.KindTask, Namespace: r.Namespace, Table: r.RoundTable,
+		Knight: r.Knight, Model: r.Model, Billing: r.Billing, Status: string(r.Status),
+		CostUSD: r.Cost, DurationMs: r.DurationMs, Turns: r.Turns, CompletedAt: r.CreatedAt,
+	}
+	if r.CompletedAt != nil {
+		u.CompletedAt = *r.CompletedAt
+	}
+	if r.Tokens != nil {
+		u.Tokens = usage.Tokens{Input: r.Tokens.Input, Output: r.Tokens.Output, CacheRead: r.Tokens.CacheRead, CacheWrite: r.Tokens.CacheWrite}
+	}
+	if r.ToolCalls != nil {
+		u.ToolCalls = *r.ToolCalls
+	}
+	return u
+}
 
 // KnightInfo is one entry of list_knights / GET /v1/knights.
 type KnightInfo struct {

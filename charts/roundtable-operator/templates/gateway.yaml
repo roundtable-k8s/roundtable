@@ -465,6 +465,8 @@ spec:
             - --max-streams={{ if kindIs "invalid" $gw.maxStreams }}64{{ else }}{{ $gw.maxStreams }}{{ end }}
             - --task-bucket={{ $gw.taskBucket }}
             - --task-ttl={{ $gw.taskTTL }}
+            - --usage-bucket={{ $gw.usageBucket | default "roundtable_usage" }}
+            - --usage-ttl={{ $gw.usageTTL | default "720h" }}
             - --knight-snapshots={{ $knightSnapshots.enabled | default false }}
             - --schedule-runs={{ $scheduleRuns.enabled | default false }}
             - --schedule-result-retention={{ $scheduleRuns.resultRetention | default "720h" }}

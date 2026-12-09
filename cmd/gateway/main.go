@@ -52,6 +52,7 @@ import (
 	"github.com/roundtable-k8s/roundtable/internal/telemetry"
 	"github.com/roundtable-k8s/roundtable/pkg/metrics"
 	natspkg "github.com/roundtable-k8s/roundtable/pkg/nats"
+	"github.com/roundtable-k8s/roundtable/pkg/usage"
 )
 
 // gatewayServiceName is the service.name used when OTEL_SERVICE_NAME is unset.
@@ -95,6 +96,8 @@ func gatewayNATSOptions(creds nats.Option) []nats.Option {
 }
 
 func main() {
+	var usageBucket string
+	var usageTTL time.Duration
 	var (
 		listen, metricsListen, natsURL, tokenFile, namespace, allowed, bucket, defaultImage, apiVersion string
 		defaultTimeout, maxTimeout, taskTTL, runTTL, scheduleRetention                                  time.Duration
@@ -118,6 +121,9 @@ func main() {
 	flag.StringVar(&allowed, "allowed-namespaces", "",
 		"Comma-separated extra namespaces callers may target (\"*\" for any). The default namespace is always allowed.")
 	flag.StringVar(&bucket, "task-bucket", "roundtable_gateway_tasks", "NATS KV bucket for task records.")
+	flag.StringVar(&usageBucket, "usage-bucket", usage.DefaultBucket,
+		"NATS KV bucket for usage records of finished tasks.")
+	flag.DurationVar(&usageTTL, "usage-ttl", usage.DefaultTTL, "How long usage records are kept.")
 	flag.DurationVar(&taskTTL, "task-ttl", 7*24*time.Hour, "How long task records are kept.")
 	flag.DurationVar(&defaultTimeout, "default-timeout", 60*time.Second,
 		"How long invoke waits when the caller doesn't say.")
@@ -241,12 +247,25 @@ func main() {
 	}
 	defer nc.Close()
 	setupCtx, cancelSetup := context.WithTimeout(context.Background(), 30*time.Second)
-	bus, err := gateway.NewNATSBus(setupCtx, nc, bucket, gateway.EffectiveTaskTTL(taskTTL, scheduleRetention))
+	bus, err := gateway.NewNATSBus(setupCtx, nc, bucket, gateway.EffectiveTaskTTL(taskTTL, scheduleRetention),
+		gateway.WithUsage(usageBucket, usageTTL))
 	cancelSetup()
 	if err != nil {
 		log.Error(err, "Unable to set up NATS JetStream")
 		os.Exit(1)
 	}
+
+	// Write the usage records the task bucket already holds and the bucket
+	// misses; once, idempotent by key, and not on the start-up path.
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		if n, err := bus.BackfillUsage(ctx); err != nil {
+			log.Error(err, "Usage backfill failed")
+		} else {
+			log.Info("Usage backfill done", "written", n)
+		}
+	}()
 
 	allowedNS := splitList(allowed)
 	svc := gateway.NewService(&gateway.Resolver{Client: k8s}, bus, gateway.Options{

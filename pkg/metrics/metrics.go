@@ -306,6 +306,15 @@ var GithubPaginationTruncatedTotal = prometheus.NewCounterVec(
 	[]string{"call"},
 )
 
+// UsageRecordWriteFailuresTotal counts usage records that could not be
+// written. The task is not affected; its usage is missing from the history.
+var UsageRecordWriteFailuresTotal = prometheus.NewCounter(
+	prometheus.CounterOpts{
+		Name: "roundtable_usage_record_write_failures_total",
+		Help: "Usage records that failed to be written to the usage bucket",
+	},
+)
+
 func init() {
 	// Register all custom metrics with the controller-runtime metrics registry
 	metrics.Registry.MustRegister(
@@ -333,6 +342,7 @@ func init() {
 		GatewayRequestsTotal,
 		GatewayRequestDurationSeconds,
 		GithubPaginationTruncatedTotal,
+		UsageRecordWriteFailuresTotal,
 		BuildInfo,
 	)
 }
