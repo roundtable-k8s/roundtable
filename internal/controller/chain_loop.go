@@ -745,7 +745,7 @@ func (r *ChainReconciler) deferLoopForProvider(ctx context.Context, chain *aiv1a
 	}
 	log := logf.FromContext(ctx).WithValues("step", spec.Name, "body", bs.Name)
 	ss.ProviderRetries++
-	metrics.ChainProviderRetriesTotal.WithLabelValues(r.chainTable(ctx, chain), chain.Name, spec.Name, reason).Inc()
+	metrics.ChainProviderRetriesTotal.WithLabelValues(r.chainTable(ctx, chain), metricsChainName(chain), spec.Name, reason).Inc()
 	wait := providerBackoff(ss.ProviderRetries)
 	until := metav1.NewTime(time.Now().Add(wait))
 	ss.Phase = aiv1alpha1.ChainStepPhaseDeferred

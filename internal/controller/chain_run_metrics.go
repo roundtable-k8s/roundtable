@@ -46,7 +46,7 @@ func (r *ChainReconciler) recordRunOutcome(ctx context.Context, chain *aiv1alpha
 		p.status = status
 		return
 	}
-	metrics.ChainRunsTotal.WithLabelValues(r.chainTable(ctx, chain), chain.Name, status).Inc()
+	metrics.ChainRunsTotal.WithLabelValues(r.chainTable(ctx, chain), metricsChainName(chain), status).Inc()
 }
 
 // recordNoOpRun is recordRunOutcome for the no-op run counter.
@@ -55,7 +55,7 @@ func (r *ChainReconciler) recordNoOpRun(ctx context.Context, chain *aiv1alpha1.C
 		p.noop = true
 		return
 	}
-	metrics.ChainNoOpRunsTotal.WithLabelValues(r.chainTable(ctx, chain), chain.Name).Inc()
+	metrics.ChainNoOpRunsTotal.WithLabelValues(r.chainTable(ctx, chain), metricsChainName(chain)).Inc()
 }
 
 // flushIfPersisted counts what was recorded when the chain's status was
@@ -66,9 +66,9 @@ func (p *pendingRunMetrics) flushIfPersisted(ctx context.Context, r *ChainReconc
 	}
 	table := r.chainTable(ctx, chain)
 	if p.status != "" {
-		metrics.ChainRunsTotal.WithLabelValues(table, chain.Name, p.status).Inc()
+		metrics.ChainRunsTotal.WithLabelValues(table, metricsChainName(chain), p.status).Inc()
 	}
 	if p.noop {
-		metrics.ChainNoOpRunsTotal.WithLabelValues(table, chain.Name).Inc()
+		metrics.ChainNoOpRunsTotal.WithLabelValues(table, metricsChainName(chain)).Inc()
 	}
 }
