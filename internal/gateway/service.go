@@ -90,6 +90,8 @@ type Options struct {
 
 // Service implements the gateway operations shared by the HTTP API and MCP.
 type Service struct {
+	// onRecord, when set (tests), is called for every run record built.
+	onRecord func()
 	Resolver *Resolver
 	Bus      Bus
 	Opts     Options

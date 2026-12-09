@@ -136,6 +136,8 @@ type RerunRunInput struct {
 // ListRunsOutput is the output of the list_runs tool.
 type ListRunsOutput struct {
 	Runs []*RunRecord `json:"runs"`
+	// NextCursor is set when more runs follow; pass it as cursor.
+	NextCursor string `json:"nextCursor,omitempty"`
 }
 
 // NewMCPServer builds the MCP server exposing the gateway's operations.
@@ -541,11 +543,14 @@ func addRunTools(s *mcp.Server, svc *Service) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_runs",
-		Description: "List chain runs, newest first: those started through this gateway by default, or set source (trigger, pickup, all), active and issue to see what the pipelines are doing. Records carry source, ageSeconds and, for pickup runs, the issue.",
+		Description: "List chain runs, newest first: those started through this gateway by default, or set source (trigger, pickup, all), active and issue to see what the pipelines are doing. Records carry source, ageSeconds and, for pickup runs, the issue. Page back through history with since, until (RFC 3339, on creation time) and cursor (the previous nextCursor).",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in RunFilter) (*mcp.CallToolResult, ListRunsOutput, error) {
-		runs, err := svc.ListRuns(ctx, in)
-		return nil, ListRunsOutput{Runs: runs}, err
+		page, err := svc.ListRunsPage(ctx, in)
+		if err != nil {
+			return nil, ListRunsOutput{}, err
+		}
+		return nil, ListRunsOutput{Runs: page.Runs, NextCursor: page.NextCursor}, nil
 	})
 }
 
