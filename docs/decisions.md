@@ -307,7 +307,8 @@ The history epic asked whether trends are drawn in the dashboard or each page li
 
 - **The dashboard's history works with Prometheus alone.** The epic adds no Grafana link and no Grafana requirement, and no Grafana link stands in for a page that is not built yet.
 - **Built first: the history endpoints and the knight trends** (roundtable-k8s/roundtable-ui#753, #754).
-- **Held until the owner has seen the knight trends in use:** queue and scaling history, chain trends, and trigger and dead-letter trends (roundtable-k8s/roundtable-ui#755, #756, #758, #760). They stay open.
+- **Held at first, released the same day:** queue and scaling history, chain trends, and trigger and dead-letter trends (roundtable-k8s/roundtable-ui#755, #756, #758, #760) were held until the owner had seen the knight trends in use. The owner lifted the hold on 2026-12-09: "release all four and have merlin fix 756". The hold existed to choose between charts and Grafana links, and that choice is this decision. The four are ordinary sub-issues of the epic, built in dependency order.
+- **Per chain means per template chain.** The operator's run, no-op and step duration metrics labelled run copies by their per-run name (issue pickup names a run per issue), so a chart per chain would have been one line per issue. #1215 makes the label the template chain's name; the chain and trigger trends (roundtable-k8s/roundtable-ui#756, #760) wait for it.
 - Existing optional links (`GRAFANA_QUEUE_URL`, trace links) stay as they are. The Grafana dashboards in the chart are not affected.
 - Still open on the epic, and the owner's: records older than the gateway keeps. How far back trends go is decision 35.
 
