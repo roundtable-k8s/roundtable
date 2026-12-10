@@ -496,7 +496,7 @@ func (r *ChainReconciler) reconcileFanOut(ctx context.Context, nc natsConfig, ch
 		}
 		if result != nil {
 			done = true
-			r.recordUsage(ctx, chain, ss, spec.KnightRef.Name, result)
+			r.recordTaskUsage(ctx, chain, ss, spec.KnightRef.Name, it.TaskID, result)
 			errMsg, output = result.GetError(), result.GetOutput()
 			if errMsg == "" && isEmptyStepOutput(output) {
 				errMsg = errEmptyOutput

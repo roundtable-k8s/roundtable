@@ -77,6 +77,16 @@ type ChainReconciler struct {
 
 	NATS   *natspkg.Provider
 	Notify *notify.Notifier
+	// UsageBucket and UsageTTL are the usage KV bucket and record lifetime
+	// finished step attempts are recorded in; empty/zero use the defaults.
+	UsageBucket string
+	UsageTTL    time.Duration
+	// Usage, when set, is used instead of opening the usage bucket on the
+	// operator's NATS connection.
+	Usage usageWriter
+
+	usageMu    sync.Mutex
+	usageStore usageWriter
 	// DefaultKnightImage is the operator's DEFAULT_KNIGHT_IMAGE. It is used to
 	// infer a knight's agent runtime (claude-knight/pi-knight) when the Knight
 	// has no spec.image, for per-step model validation.
@@ -561,6 +571,21 @@ func (r *ChainReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		<-ctx.Done()
 		stopCtx := r.cron.Stop()
 		<-stopCtx.Done()
+		return nil
+	})); err != nil {
+		return err
+	}
+
+	// On start, write the usage records Chains that predate usage records
+	// can still account for. A failure is logged; it does not stop the operator.
+	if err := mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
+		log := logf.Log.WithName("usage-backfill")
+		n, err := r.backfillUsage(ctx)
+		if err != nil {
+			log.Error(err, "Usage backfill failed")
+			return nil
+		}
+		log.Info("Usage backfill done", "written", n)
 		return nil
 	})); err != nil {
 		return err

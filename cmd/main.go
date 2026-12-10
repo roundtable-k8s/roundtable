@@ -519,6 +519,8 @@ func main() {
 		NATS:     natsProvider,
 		Notify:   notifier,
 
+		UsageBucket:        usageBucket,
+		UsageTTL:           usageTTL,
 		DefaultKnightImage: defaultImage,
 		ProviderMaxRetries: providerMaxRetries,
 		ScheduleMode:       scheduleMode,

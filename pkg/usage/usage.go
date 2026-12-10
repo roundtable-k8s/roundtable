@@ -76,6 +76,10 @@ type Record struct {
 	Chain string `json:"chain,omitempty"`
 	Run   string `json:"run,omitempty"`
 	Step  string `json:"step,omitempty"`
+
+	// Backfilled marks a record rebuilt from a Chain's status rather than
+	// written when the result arrived.
+	Backfilled bool `json:"backfilled,omitempty"`
 }
 
 // Store is the usage KV bucket.
@@ -135,6 +139,15 @@ func (s *Store) PutIfAbsent(ctx context.Context, rec *Record) (written bool, err
 		return false, err
 	}
 	return true, nil
+}
+
+// Keys lists the task ids that have a record.
+func (s *Store) Keys(ctx context.Context) ([]string, error) {
+	keys, err := s.kv.Keys(ctx)
+	if errors.Is(err, jetstream.ErrNoKeysFound) {
+		return nil, nil
+	}
+	return keys, err
 }
 
 // Get loads the record of a task id; ErrNotFound when there is none.

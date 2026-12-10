@@ -650,7 +650,7 @@ func (r *ChainReconciler) collectBodyTask(ctx context.Context, nc natsConfig, ch
 		if result.Model != "" {
 			bs.Model = result.Model
 		}
-		r.recordUsage(ctx, chain, ss, loopTaskKnight(body, bs), result)
+		r.recordTaskUsage(ctx, chain, ss, loopTaskKnight(body, bs), bs.TaskID, result)
 		errMsg, output = result.GetError(), result.GetOutput()
 		structured = result.Structured()
 		if errMsg == "" && isEmptyStepOutput(output) {
