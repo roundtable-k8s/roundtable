@@ -330,3 +330,12 @@ The history endpoints read cost, tokens and task counts from Prometheus counters
 - **Table usage only.** Sessions of desktop or other clients are not counted.
 - **Design (decided by the orchestrator from the code):** one compact usage record per finished task and per finished chain step attempt, in its own bucket kept 30 days and keyed by task id (#1211, #1212), summed by the gateway by day, knight, model and token type in `GET /v1/usage` and an MCP tool (#1213). Summing the task bucket and Chain statuses at read time was not chosen: chain steps are not in the task bucket, and their cost is lost when a Chain is deleted by age or by a count cap. The operator's counters were not chosen: they are Prometheus series, cover chain steps only, and would make the gateway's answer depend on Prometheus. One task id, one record: nothing is counted twice.
 - **Prometheus stays the source for durations, queue wait and queue depth**, where exact records are not needed. The dashboard stays stateless (decision 34).
+
+### 37. Knights that open no pull request report structured results in a fenced `artifacts` block
+*2026-12-10, given by the owner for roundtable-k8s/knights#320 (recorded there by the owner's session as "Decided by the owner, 2026-12-10: build it"; his words were not quoted). Status: Standing. Affects roundtable-k8s/knights#320 and the follow-up here that vendors the schema.*
+
+The task result carried two structured deliverables, `prs` and `verdict`, so a briefing, research or triage knight had no structured way to say what it produced. The issue asked whether to add a generic `artifacts` list now or wait for the first job that needs it; the orchestrator recommended waiting. The owner chose to build it.
+
+- **The task result gets an optional `artifacts` list** (what the task produced: a report URL, a file in the workspace, a ticket), added to the shared contract in the knights repository for both runtimes. It is additive: old operators ignore it.
+- **The convention is a fenced block tagged `artifacts` at the end of the answer, holding a JSON array**, read the same way `Verdict:` lines are. No new tool.
+- **The operator and gateway side follows separately:** after roundtable-k8s/knights#320 merges, an issue here vendors the schema and returns `artifacts` on task records.
