@@ -12,7 +12,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	k8stypes "k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	aiv1alpha1 "github.com/roundtable-k8s/roundtable/api/v1alpha1"
 	natspkg "github.com/roundtable-k8s/roundtable/pkg/nats"
@@ -178,5 +180,42 @@ func TestBackfillUsage(t *testing.T) {
 	}
 	if rec := fu.recs[ids[1]]; !rec.Backfilled || rec.Knight != "kay" || rec.Chain != "old" {
 		t.Errorf("record %+v", rec)
+	}
+}
+
+// A result applied while backfill runs (live record written, then status
+// updated) must not be counted again by the backfill.
+func TestBackfillUsageConcurrentLiveResult(t *testing.T) {
+	s := runtime.NewScheme()
+	_ = aiv1alpha1.AddToScheme(s)
+	chain := &aiv1alpha1.Chain{ObjectMeta: metav1.ObjectMeta{Name: "run", Namespace: "ns", UID: "uid-1"},
+		Spec: aiv1alpha1.ChainSpec{RoundTableRef: aiv1alpha1.LocalRef("tbl")}}
+	fu := newFakeUsage()
+	var c client.WithWatch
+	applied := false
+	c = fake.NewClientBuilder().WithScheme(s).WithObjects(chain).WithStatusSubresource(chain).
+		WithInterceptorFuncs(interceptor.Funcs{List: func(ctx context.Context, cl client.WithWatch, l client.ObjectList, o ...client.ListOption) error {
+			if !applied {
+				applied = true
+				// The first live result lands just before the chains are listed.
+				_, _ = fu.PutIfAbsent(ctx, &usage.Record{TaskID: "chain-run-impl-1", CostUSD: 0.5})
+				var cur aiv1alpha1.Chain
+				if err := cl.Get(ctx, client.ObjectKeyFromObject(chain), &cur); err != nil {
+					return err
+				}
+				cur.Status.StepStatuses = []aiv1alpha1.ChainStepStatus{{Name: "impl", Knight: "kay", CostUSD: "0.500000",
+					KnightCosts: []aiv1alpha1.StepKnightCost{{Name: "kay", CostUSD: "0.500000"}}}}
+				if err := cl.Status().Update(ctx, &cur); err != nil {
+					return err
+				}
+			}
+			return cl.List(ctx, l, o...)
+		}}).Build()
+	r := &ChainReconciler{Usage: fu, Client: c}
+	if _, err := r.backfillUsage(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if cost, _ := fu.sum(); !near(cost, 0.5) {
+		t.Errorf("usage sum %v, want 0.5 (the status cost)", cost)
 	}
 }

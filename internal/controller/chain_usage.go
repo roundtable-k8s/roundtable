@@ -269,12 +269,16 @@ func (r *ChainReconciler) backfillUsage(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	keys, err := w.Keys(ctx)
-	if err != nil {
-		return 0, err
-	}
+	// Chains are listed before the keys are read. A live record is written
+	// before the status that counts its cost, so a chain whose listed status
+	// holds an attempt's cost always has that record in the later key
+	// snapshot. The other order double-counts a result applied in between.
 	var chains aiv1alpha1.ChainList
 	if err := r.List(ctx, &chains, &client.ListOptions{}); err != nil {
+		return 0, err
+	}
+	keys, err := w.Keys(ctx)
+	if err != nil {
 		return 0, err
 	}
 	n := 0
