@@ -20,6 +20,7 @@ It ships in the chart and is on by default (`dashboard.enabled: true`).
 | `/failed` | Which knight failed this task? Failed tasks can be retried. |
 | `/flow` | A live view of task traffic. |
 | `/chronicles` | What did the fleet write up, such as briefings and reports from the vault? |
+| `/history` | What runs, tasks and dead letters happened in a time range, newest first? Range presets, or a custom range. Read from the gateway, so it works without Prometheus. Each kind shows the oldest time the server keeps; see [history](#history). |
 | `/chains` | Which Chain runs happened, step by step, with their cost? |
 | `/triggers`, `/triggers/:namespace/:name` | Which Triggers exist, and when did each last fire? |
 | `/schedules`, `/schedules/:namespace/:name`, `/schedules/new`, `/schedules/:namespace/:name/edit` | Which scheduled work is configured? List, detail, create and edit. See [scheduled work](scheduled-work.md). |
@@ -58,6 +59,63 @@ one, or `dashboard.gateway.serviceAccountToken: true` to send a projected
 ServiceAccount token instead (this needs `gateway.serviceAccountAuth.enabled`).
 Without the gateway the read pages and Mission create and delete still work;
 the pages that go through the gateway do not.
+
+## History
+
+Two parts of the dashboard look back in time, and they read from different places.
+
+- **`/history`** lists runs, tasks and dead letters in a time range, newest
+  first. It reads the [gateway](gateway.md) only, so it needs no Prometheus.
+  How far back it reaches depends on what the gateway keeps:
+  - runs: `gateway.runTTL` (default `24h`);
+  - tasks: `gateway.taskTTL` (default `168h`). With `gateway.scheduleRuns.enabled`,
+    `gateway.scheduleRuns.resultRetention` (default `720h`) raises it to at least
+    that for knight targets. An existing task bucket keeps its TTL (see
+    [gateway](gateway.md));
+  - dead letters: `spec.nats.deadLetterMaxAge` on the RoundTable.
+
+  The page warns when a range starts before the oldest time the server keeps
+  for a kind.
+- **Trend charts** (queue and scaling history, knight task duration and queue
+  wait, Chain runs and step duration, trigger firings and dead letters) read
+  metric history from a Prometheus server. They are shown only when
+  `dashboard.env.PROMETHEUS_URL` is set. Without it the history endpoints answer
+  503 and the charts are hidden. The dashboard stores nothing itself; it asks
+  Prometheus each time.
+
+To turn the trend charts on, point the dashboard at Prometheus and let
+Prometheus scrape the metrics it reads:
+
+```yaml
+dashboard:
+  env:
+    PROMETHEUS_URL: http://prometheus-operated.monitoring.svc:9090
+metrics:
+  enabled: true              # operator and monitor endpoints (gates all monitors)
+  serviceMonitor:
+    enabled: true            # operator, gateway and dashboard series
+  podMonitor:
+    enabled: true            # knight series (task duration, queue wait)
+```
+
+Which metrics each group of trends needs:
+
+| Trends | Source | Needs |
+|--------|--------|-------|
+| Knight task duration and queue wait | knight pods | `metrics.podMonitor.enabled` |
+| Queue and scaling history | the dashboard's `roundtable_ui_queue_*` and `roundtable_ui_knight_replicas` gauges | `metrics.serviceMonitor.enabled` (dashboard) |
+| Chain runs and step duration | operator | `metrics.enabled` and `metrics.serviceMonitor.enabled` |
+| Trigger firings and dead letters | operator | `metrics.enabled` and `metrics.serviceMonitor.enabled` |
+
+`metrics.enabled` also gates every monitor, so all four rows need it. The
+chart's NetworkPolicies only restrict ingress, so the dashboard reaching
+Prometheus needs no chart change. Set `PROMETHEUS_URL` to the Prometheus
+Service the cluster already runs; the chart does not install Prometheus.
+
+Trends reach back as far as the Prometheus server keeps data. The dashboard
+reports that reach from Prometheus's oldest sample (`reach` and `oldestSample`
+in `GET /api/history`). Series that began after the monitors were turned on
+have no data before then.
 
 ## One fleet
 
