@@ -128,7 +128,7 @@ func (s *Service) GetUsage(ctx context.Context, f UsageFilter) (*UsageSummary, e
 	}
 	tz := f.TZ
 	if tz == "" {
-		tz = "UTC"
+		tz = defaultScheduleTimeZone
 	}
 	loc, err := time.LoadLocation(tz)
 	if err != nil {
@@ -145,7 +145,7 @@ func (s *Service) GetUsage(ctx context.Context, f UsageFilter) (*UsageSummary, e
 	groupBy := slices.Clone(f.GroupBy)
 	slices.Sort(groupBy)
 	groupBy = slices.Compact(groupBy)
-	withRuns := slices.Contains(groupBy, "chain")
+	withRuns := slices.Contains(groupBy, ScheduleTargetChain)
 	if f.Namespace != "" {
 		if _, err := s.namespace(f.Namespace); err != nil {
 			return nil, err
@@ -265,7 +265,7 @@ func usageBucketStart(t time.Time, bucket string, loc *time.Location) time.Time 
 
 func usageGroupValue(r *usage.Record, g string) string {
 	switch g {
-	case "knight":
+	case ScheduleTargetKnight:
 		return r.Knight
 	case "model":
 		return r.Model
@@ -275,7 +275,7 @@ func usageGroupValue(r *usage.Record, g string) string {
 		return r.Billing
 	case "status":
 		return r.Status
-	case "chain":
+	case ScheduleTargetChain:
 		return r.Chain
 	}
 	return ""
@@ -287,7 +287,7 @@ func (s *Service) handleUsage(w http.ResponseWriter, r *http.Request) {
 		Namespace: q.Get("namespace"), Knight: q.Get("knight"), Chain: q.Get("chain"),
 		Kind: q.Get("kind"), Bucket: q.Get("bucket"), TZ: q.Get("tz")}
 	for _, v := range q["groupBy"] {
-		for _, g := range strings.Split(v, ",") {
+		for g := range strings.SplitSeq(v, ",") {
 			if g = strings.TrimSpace(g); g != "" {
 				f.GroupBy = append(f.GroupBy, g)
 			}
