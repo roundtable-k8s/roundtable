@@ -238,7 +238,7 @@ func (r *ChainReconciler) applyStepResult(ctx context.Context, nc natsConfig, ch
 	if knight == "" && spec != nil {
 		knight = spec.KnightRef.Name
 	}
-	r.recordUsage(ctx, chain, ss, knight, result)
+	r.recordTaskUsage(ctx, chain, ss, knight, ss.TaskID, result)
 	resultErr := result.GetError()
 	resultOutput := result.GetOutput()
 	if resultErr == "" && isEmptyStepOutput(resultOutput) {
