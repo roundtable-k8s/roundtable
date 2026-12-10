@@ -89,6 +89,7 @@ func (s *Service) routes() []route {
 		{pattern: "GET /v1/tasks", handler: s.handleListTasks},
 		{pattern: "GET /v1/tasks/{taskId}", handler: s.handleGetTask},
 		{pattern: "GET /v1/tasks/{taskId}/events", handler: s.handleTaskEvents},
+		{pattern: "GET /v1/usage", handler: s.handleUsage},
 		{pattern: "GET /v1/dead-letters", handler: s.handleListDeadLetters},
 		{pattern: "GET /v1/dead-letters/{taskId}", handler: s.handleGetDeadLetter},
 		{pattern: "POST /v1/dead-letters/{taskId}/retry", handler: s.handleRetryDeadLetter},

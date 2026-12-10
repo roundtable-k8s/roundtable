@@ -288,6 +288,8 @@ func main() {
 	}, log)
 	// Cards are optional: the bucket is opened on first use and a failure
 	// only drops the card fields (the operator creates the bucket).
+	svc.Usage = bus
+	svc.UsageTTL = usageTTL
 	svc.Cards = &gateway.LazyCards{NC: nc, Bucket: natspkg.CardsBucketFromEnv()}
 	if missionsEnabled {
 		svc.Missions = k8s

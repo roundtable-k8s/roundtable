@@ -665,6 +665,41 @@ decoded newest first. Look-back is limited by retention: `gateway.taskTTL`
 (168h by default), or `gateway.scheduleRuns.resultRetention` (720h by default)
 for schedule targets.
 
+### `GET /v1/usage?since=&until=&table=&namespace=&knight=&chain=&kind=&bucket=&tz=&groupBy=`
+
+Sums what the table spent, from the usage records kept for every finished task
+and chain step (bucket `gateway.usageBucket`, kept `gateway.usageTTL`, 30 days
+by default). Each piece of work is one record keyed by its task id, so a retried
+step counts once per attempt and nothing is counted twice. Unlike Prometheus
+counters from knight pods, it also covers knights that scaled to zero.
+
+- `since` (inclusive) and `until` (exclusive), RFC 3339, on the record's
+  completion time. Defaults: `until` now, `since` seven days before. The range
+  may not exceed the usage TTL.
+- `table`, `namespace`, `knight`, `chain` (the template chain's name for a run
+  copy) and `kind` (`task` or `step`; both by default) narrow the records.
+- `bucket` is `hour` or `day` (default `day`); `tz` is an IANA zone (default
+  `UTC`) where an hour or day starts, so a dashboard can show calendar days of
+  the reader's zone. A record finished at 23:30 UTC falls on the next day for a
+  zone ahead of UTC.
+- `groupBy` is a comma-separated list of `knight`, `model`, `kind`, `billing`,
+  `status` and `chain`.
+
+The answer has `since`, `until`, `bucket`, `tz`, `oldestRecordAt` (the oldest
+record held that the caller may see, so a client can say how far back figures
+reach) and `rows`. Each row has `bucket` (its start, in `tz`), `group` (the
+value of each `groupBy` dimension), `tasks`, `costUSD`, `tokens`
+(`input`, `output`, `cacheRead`, `cacheWrite`), `durationMs`, `turns` and
+`toolCalls`. With `chain` in `groupBy` a row also has `runs`, the number of
+distinct runs among its records. A run that crosses a bucket boundary counts
+in each bucket it has records in, so summing `runs` over buckets can exceed
+the number of runs.
+
+A caller restricted to some tables sees only the usage of those tables. A bad
+time, range, zone, bucket, kind or group, or a summary of more than 5000 rows,
+is a 400. The `get_usage` MCP tool takes the same parameters (`groupBy` as a
+list).
+
 ### `GET /v1/dead-letters?knight=&reason=&state=&table=&since=&until=&limit=&cursor=`
 
 Lists dead-lettered tasks (see the task contract's dead-letter section), newest
@@ -1729,6 +1764,7 @@ The endpoint is `POST /mcp` (streamable HTTP, stateless). Its tools are:
 | `invoke_knight` | `knight`, `task`, `runId?`, `model?`, `timeoutSeconds?`, `namespace?` | Text content is the knight's output. Structured content is the task record. A failed task is returned as a tool error; a plan-quota refusal starts with `usage limited:`. A pending task returns a note to call `get_task`. |
 | `get_task` | `taskId` | The task record (same text/error conventions) |
 | `list_tasks` | `knight?`, `runId?`, `status?`, `limit?` | `{tasks: [...]}` |
+| `get_usage` | `since?`, `until?`, `table?`, `namespace?`, `knight?`, `chain?`, `kind?`, `bucket?`, `tz?`, `groupBy?` | The `GET /v1/usage` answer |
 | `list_dead_letters` | `knight?`, `reason?`, `state?`, `limit?` | `{deadLetters: [...]}` |
 | `get_dead_letter` | `taskId`, `table?` | The dead-letter view including the original task payload (`task`). A missing entry is a tool error. |
 | `retry_task` | `taskId`, `force?`, `table?`, `namespace?` | Same semantics as the retry endpoint. A refused retry is a tool error. Poll the returned `taskId` with `get_task`. |
