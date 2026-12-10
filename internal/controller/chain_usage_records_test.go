@@ -42,7 +42,7 @@ func (f *fakeUsage) PutIfAbsent(_ context.Context, rec *usage.Record) (bool, err
 }
 
 func (f *fakeUsage) Keys(context.Context) ([]string, error) {
-	var k []string
+	k := make([]string, 0, len(f.recs))
 	for id := range f.recs {
 		k = append(k, id)
 	}

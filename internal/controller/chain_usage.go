@@ -170,6 +170,11 @@ func addKnightCost(ss *aiv1alpha1.ChainStepStatus, knight string, cost float64) 
 	ss.KnightCosts = append(ss.KnightCosts, aiv1alpha1.StepKnightCost{Name: knight, CostUSD: formatCostUSD(cost)})
 }
 
+const (
+	usageStatusSucceeded = "succeeded"
+	usageStatusFailed    = "failed"
+)
+
 // usageWriter is the part of the usage bucket the chain controller uses.
 type usageWriter interface {
 	PutIfAbsent(ctx context.Context, rec *usage.Record) (bool, error)
@@ -221,9 +226,9 @@ func (r *ChainReconciler) writeStepUsage(ctx context.Context, chain *aiv1alpha1.
 	if skipUsageTask(taskID) || (r.Usage == nil && r.NATS == nil) {
 		return
 	}
-	status := "succeeded"
+	status := usageStatusSucceeded
 	if res.GetError() != "" {
-		status = "failed"
+		status = usageStatusFailed
 	}
 	rec := &usage.Record{
 		TaskID: taskID, Kind: usage.KindStep, Namespace: chain.Namespace,
@@ -313,14 +318,14 @@ func usageKeysCover(keys []string, chain *aiv1alpha1.Chain) bool {
 func backfillRecords(chain *aiv1alpha1.Chain, table string, ss aiv1alpha1.ChainStepStatus) []*usage.Record {
 	base := usage.Record{
 		Kind: usage.KindStep, Namespace: chain.Namespace, Table: table, Model: ss.Model,
-		Status: "succeeded", CompletedAt: chain.CreationTimestamp.UTC(),
+		Status: usageStatusSucceeded, CompletedAt: chain.CreationTimestamp.UTC(),
 		Chain: metricsChainName(chain), Run: chain.Name, Step: ss.Name, Backfilled: true,
 	}
 	if ss.CompletedAt != nil {
 		base.CompletedAt = ss.CompletedAt.UTC()
 	}
 	if ss.Phase == aiv1alpha1.ChainStepPhaseFailed {
-		base.Status = "failed"
+		base.Status = usageStatusFailed
 	}
 	id := func(knight string) string {
 		return fmt.Sprintf("backfill/%s/%s/%s", chain.UID, ss.Name, knight)
