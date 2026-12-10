@@ -243,6 +243,13 @@ See [dashboard.md](dashboard.md) for the pages, access and authentication.
 | `dashboard.gateway.tokenSecret` / `.tokenKey` | string | `""` | Secret and key of the token the dashboard sends to the gateway; empty = the gateway's own token Secret and key. May name a labelled [client Secret](gateway.md#clients-as-secrets) (key `token`) |
 | `dashboard.gateway.serviceAccountToken` | bool | `false` | Send a projected ServiceAccount token (audience `gateway.serviceAccountAuth.audience`) instead of the static token Secret; requires `gateway.serviceAccountAuth.enabled`, and `tokenSecret`/`tokenKey` are then ignored |
 
+Other `dashboard.env` entries are plain environment variables and are not listed
+above. Set `dashboard.env.PROMETHEUS_URL` (the base URL of a Prometheus server that
+scrapes the knights) to turn on the dashboard's trend charts, for example
+`dashboard.env.PROMETHEUS_URL: http://prometheus-operated.monitoring.svc:9090`. It is
+not a chart value of its own; see [dashboard.md](dashboard.md#history) for the metrics
+each chart needs.
+
 ### Invoke gateway
 
 `dashboard.gateway.tokenSecret` / `tokenKey` (default empty = the gateway's Secret and key) give the dashboard its own token. `dashboard.gateway.serviceAccountToken` (bool, default `false`) mounts a projected ServiceAccount token (audience `gateway.serviceAccountAuth.audience`, `expirationSeconds` 3600) at the same path instead of the Secret; `tokenSecret`/`tokenKey` are then ignored, and the chart fails to render unless `gateway.serviceAccountAuth.enabled` is true.
