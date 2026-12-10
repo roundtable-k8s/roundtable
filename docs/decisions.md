@@ -339,3 +339,12 @@ The task result carried two structured deliverables, `prs` and `verdict`, so a b
 - **The task result gets an optional `artifacts` list** (what the task produced: a report URL, a file in the workspace, a ticket), added to the shared contract in the knights repository for both runtimes. It is additive: old operators ignore it.
 - **The convention is a fenced block tagged `artifacts` at the end of the answer, holding a JSON array**, read the same way `Verdict:` lines are. No new tool.
 - **The operator and gateway side follows separately:** after roundtable-k8s/knights#320 merges, an issue here vendors the schema and returns `artifacts` on task records.
+
+### 38. CI stays on GitHub-hosted runners; in-cluster runners are parked
+*2026-12-10, given by the owner for #1152 (recorded there by the owner's session as "Closed by the owner, 2026-12-10: CI stays on GitHub-hosted runners"; his words were not quoted). Status: Standing. Affects the CI configuration of the four repositories.*
+
+The issue asked whether CI jobs should run on runners inside the owner's cluster. The orchestrator recommended not now. The owner is not opposed in principle, on the condition that it raises no security concern, and it does.
+
+- **CI runs on GitHub-hosted runners.** No job moves to an in-cluster runner.
+- **Why:** every pull request from a branch in these repositories (the knights', Dependabot's) runs dependency install scripts and pull request code; on an in-cluster runner that would run inside the cluster's network, and a runner pod is not isolated the way a knight is (gVisor, default-deny egress). Hosted runners also keep CI's download traffic off the home network. The gain is small: the repositories are public, hosted runners are free for them, and the only recorded cost is one day of queued runs (2026-11-27).
+- **To take it up again** the plan needs a dedicated namespace with default-deny egress (GitHub and the package registries only), unprivileged ephemeral runners in kubernetes container mode, gVisor for the job pods, a runner group limited to the four repositories, and jobs that opt in one at a time. Revisit if queueing becomes a regular problem or a job needs something hosted runners cannot give.
