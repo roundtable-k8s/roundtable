@@ -198,6 +198,17 @@ func NewMCPServer(svc *Service) *mcp.Server {
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
+		Name: "get_usage",
+		Description: "Summarise what the table spent: cost, tokens by type, task count, duration, turns and tool calls of finished tasks and chain steps, " +
+			"by hour or day (bucket, in the zone tz) and by groupBy (knight, model, kind, billing, status, chain). With chain in groupBy each row also has runs. " +
+			"since/until (RFC 3339) bound the completion time; the range is at most the usage retention (30 days by default). oldestRecordAt says how far back the figures reach.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in UsageFilter) (*mcp.CallToolResult, *UsageSummary, error) {
+		out, err := svc.GetUsage(ctx, in)
+		return nil, out, err
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_tasks",
 		Description: "List recent tasks started through this gateway, newest first. Page back through history with since, until (RFC 3339, on creation time) and cursor (the previous nextCursor).",
 		Annotations: readOnly,

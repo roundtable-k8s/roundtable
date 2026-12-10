@@ -155,3 +155,28 @@ func (s *Store) Get(ctx context.Context, taskID string) (*Record, error) {
 
 // ErrNotFound is returned by Get for a task id with no record.
 var ErrNotFound = errors.New("usage record not found")
+
+// All returns every record held. Records that no longer decode are skipped.
+func (s *Store) All(ctx context.Context) ([]*Record, error) {
+	w, err := s.kv.Watch(ctx, ">", jetstream.IgnoreDeletes())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = w.Stop() }()
+	var out []*Record
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case e := <-w.Updates():
+			if e == nil { // end of the initial values
+				return out, nil
+			}
+			var rec Record
+			if err := json.Unmarshal(e.Value(), &rec); err != nil {
+				continue
+			}
+			out = append(out, &rec)
+		}
+	}
+}

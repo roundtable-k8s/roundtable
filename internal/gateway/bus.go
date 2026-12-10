@@ -718,3 +718,12 @@ func (b *NATSBus) UpdateDeadLetterRecord(ctx context.Context, key string, rec de
 	}
 	return nil
 }
+
+// UsageRecords returns every usage record held; nil when usage recording is
+// off.
+func (b *NATSBus) UsageRecords(ctx context.Context) ([]*usage.Record, error) {
+	if b.usage == nil {
+		return nil, nil
+	}
+	return b.usage.All(ctx)
+}

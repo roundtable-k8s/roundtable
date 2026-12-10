@@ -122,6 +122,12 @@ type Service struct {
 	// Cards reads knight agent cards (get_knight, GET /v1/knights/{name} and
 	// the description/skills of list_knights). nil serves knights without cards.
 	Cards CardSource
+	// Usage reads the usage records (GET /v1/usage, get_usage). nil answers
+	// those with 404.
+	Usage UsageSource
+	// UsageTTL is how long usage records are kept; it bounds the range of
+	// GET /v1/usage. Zero means usage.DefaultTTL.
+	UsageTTL time.Duration
 
 	hookLimits *hookLimiter
 	hookMisses *hookMissCache
