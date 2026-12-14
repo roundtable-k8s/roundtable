@@ -558,12 +558,17 @@ var _ = Describe("Knight mcpServers on an unsupported runtime", func() {
 		return got
 	}
 
-	It("sets Degraded/MCPServersUnsupported for a pi-knight image", func() {
-		got := run("mcp-pi", "ghcr.io/roundtable-k8s/pi-knight:latest")
+	It("sets Degraded/MCPServersUnsupported for an unsupported runtime image", func() {
+		got := run("mcp-other", "ghcr.io/example/other:latest")
 		c := meta.FindStatusCondition(got.Status.Conditions, aiv1alpha1.ConditionKnightDegraded)
 		Expect(c).NotTo(BeNil())
 		Expect(c.Status).To(Equal(metav1.ConditionTrue))
 		Expect(c.Reason).To(Equal(aiv1alpha1.ReasonMCPServersUnsupported))
+	})
+
+	It("does not set it for a pi-knight image", func() {
+		got := run("mcp-pi", "ghcr.io/roundtable-k8s/pi-knight:latest")
+		Expect(meta.FindStatusCondition(got.Status.Conditions, aiv1alpha1.ConditionKnightDegraded)).To(BeNil())
 	})
 
 	It("does not set it for a claude-knight image", func() {

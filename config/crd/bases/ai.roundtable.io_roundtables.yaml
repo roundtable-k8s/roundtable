@@ -3474,7 +3474,7 @@ spec:
                     mcpServers:
                       description: |-
                         mcpServers declares remote MCP servers the knight uses. Rendered only
-                        for claude-knight images (into MCP_SERVERS_JSON); on any other runtime nothing is rendered and
+                        for claude-knight and pi-knight images (into MCP_SERVERS_JSON); on any other runtime nothing is rendered and
                         the Degraded condition is set with reason MCPServersUnsupported.
                         Prefer a CLI in the tools image; use MCP for services with no CLI.
                         A user MCP_SERVERS_JSON set in env via valueFrom cannot be merged: it is kept

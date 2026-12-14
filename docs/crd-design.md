@@ -723,14 +723,14 @@ Start using Mission CRDs for incident response and exploratory tasks that curren
 - NATS subjects remain identical — same prefix, same structure
 - All new CRDs are additive; no existing resources are modified
 
-## 7. Knight `spec.mcpServers` (claude-knight only)
+## 7. Knight `spec.mcpServers` (claude-knight and pi-knight)
 
 CLI-first (#179): prefer a CLI in the tools image; use MCP only for services
 with no CLI. `spec.mcpServers` declares remote MCP servers (`name`, `url`,
 `transport` = `streamable-http` (default) or `sse`). A server's tools are
 all available to the knight; narrowing them is the server's or an MCP
 gateway's job.
-For a claude-knight image the operator renders them into `MCP_SERVERS_JSON`
+For a claude-knight or pi-knight image the operator renders them into `MCP_SERVERS_JSON`
 (`{"mcpServers":{"<name>":{"type":"http"|"sse","url":...}}}`). If `spec.env`
 already sets `MCP_SERVERS_JSON`, the user's entries are kept and the operator's
 are added (on a server-name clash the user's server wins). If that variable is

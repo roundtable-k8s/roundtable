@@ -93,12 +93,17 @@ func TestMCPServersMergeBareMap(t *testing.T) {
 	}
 }
 
-func TestMCPServersNotRenderedForPi(t *testing.T) {
+func TestMCPServersRenderedForPi(t *testing.T) {
 	env := envOf(t, mcpKnight(), piImg)
-	for _, n := range []string{"MCP_SERVERS_JSON", "CLAUDE_DISALLOWED_TOOLS"} {
-		if _, ok := env[n]; ok {
-			t.Errorf("%s rendered for pi-knight", n)
-		}
+	if env["MCP_SERVERS_JSON"] == "" {
+		t.Error("MCP_SERVERS_JSON not rendered for pi-knight")
+	}
+}
+
+func TestMCPServersNotRenderedForUnknownRuntime(t *testing.T) {
+	env := envOf(t, mcpKnight(), "ghcr.io/example/other:latest")
+	if _, ok := env["MCP_SERVERS_JSON"]; ok {
+		t.Error("MCP_SERVERS_JSON rendered for unknown runtime")
 	}
 }
 
@@ -235,11 +240,15 @@ func TestMCPHeaderEnvNameCollisions(t *testing.T) {
 	}
 }
 
-func TestMCPHeadersNotRenderedForPi(t *testing.T) {
+func TestMCPHeadersRenderedForPi(t *testing.T) {
+	n := 0
 	for _, e := range appEnv(t, headerKnight(), piImg) {
 		if strings.HasPrefix(e.Name, "MCP_") {
-			t.Errorf("%s rendered for pi-knight", e.Name)
+			n++
 		}
+	}
+	if n != 3 { // MCP_SERVERS_JSON + two header vars
+		t.Errorf("MCP_ env vars for pi-knight = %d, want 3", n)
 	}
 }
 
@@ -285,7 +294,7 @@ func TestMCPServersIgnored(t *testing.T) {
 		{"unparsable", []corev1.EnvVar{{Name: "MCP_SERVERS_JSON", Value: "{nope"}}, claudeImg, true},
 		{"mergeable", []corev1.EnvVar{{Name: "MCP_SERVERS_JSON", Value: `{"mcpServers":{"a":{}}}`}}, claudeImg, false},
 		{"empty", []corev1.EnvVar{{Name: "MCP_SERVERS_JSON", Value: " "}}, claudeImg, false},
-		{"other runtime", []corev1.EnvVar{{Name: "MCP_SERVERS_JSON", ValueFrom: ref}}, "ghcr.io/roundtable-k8s/pi-knight:latest", false},
+		{"other runtime", []corev1.EnvVar{{Name: "MCP_SERVERS_JSON", ValueFrom: ref}}, "ghcr.io/example/other:latest", false},
 	}
 	for _, c := range cases {
 		k := mcpKnight(c.env...)
