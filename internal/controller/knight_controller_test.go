@@ -709,6 +709,25 @@ var _ = Describe("Knight mcpServers headersFrom", func() {
 		Expect(ref.Key).To(Equal("token"))
 	})
 
+	It("sets MCPHeadersReady=False for a pi-knight with a missing key", func() {
+		sec := &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: "mcp-hdr-pi-secret", Namespace: "default"},
+			Data:       map[string][]byte{"other": []byte("x")},
+		}
+		Expect(k8sClient.Create(ctx, sec)).To(Succeed())
+		DeferCleanup(func() { _ = k8sClient.Delete(ctx, sec) })
+		k := newKnight("mcp-hdr-pi", header("Authorization", "mcp-hdr-pi-secret", "token"))
+		k.Spec.Image = "ghcr.io/roundtable-k8s/pi-knight:latest"
+		create(k)
+
+		got, res := reconcileKnight(k)
+		c := meta.FindStatusCondition(got.Status.Conditions, aiv1alpha1.ConditionKnightMCPHeadersReady)
+		Expect(c).NotTo(BeNil())
+		Expect(c.Status).To(Equal(metav1.ConditionFalse))
+		Expect(c.Reason).To(Equal(aiv1alpha1.ReasonMCPHeaderSecretMissing))
+		Expect(res.RequeueAfter).To(BeNumerically(">", 0))
+	})
+
 	It("names a missing Secret", func() {
 		k := newKnight("mcp-hdr-nosecret", header("Authorization", "mcp-hdr-absent", "token"))
 		create(k)

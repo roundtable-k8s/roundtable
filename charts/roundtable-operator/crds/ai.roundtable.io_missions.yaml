@@ -2157,7 +2157,7 @@ spec:
                             as is and none of these servers are added to it.
                           items:
                             description: KnightMCPServer is a remote MCP server wired
-                              into a claude-knight pod.
+                              into a claude-knight or pi-knight pod.
                             properties:
                               headersFrom:
                                 description: |-
@@ -4774,7 +4774,7 @@ spec:
                             as is and none of these servers are added to it.
                           items:
                             description: KnightMCPServer is a remote MCP server wired
-                              into a claude-knight pod.
+                              into a claude-knight or pi-knight pod.
                             properties:
                               headersFrom:
                                 description: |-
@@ -7120,7 +7120,7 @@ spec:
                             as is and none of these servers are added to it.
                           items:
                             description: KnightMCPServer is a remote MCP server wired
-                              into a claude-knight pod.
+                              into a claude-knight or pi-knight pod.
                             properties:
                               headersFrom:
                                 description: |-
@@ -9813,7 +9813,7 @@ spec:
                           as is and none of these servers are added to it.
                         items:
                           description: KnightMCPServer is a remote MCP server wired
-                            into a claude-knight pod.
+                            into a claude-knight or pi-knight pod.
                           properties:
                             headersFrom:
                               description: |-

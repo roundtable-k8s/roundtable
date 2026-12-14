@@ -101,9 +101,7 @@ func renderMCP(servers []aiv1alpha1.KnightMCPServer, taken map[string]bool) (str
 
 // MCPRuntimeSupported reports whether the image's runtime consumes
 // MCP_SERVERS_JSON (claude-knight and pi-knight).
-func MCPRuntimeSupported(image string) bool { return mcpRuntimeSupported(image) }
-
-func mcpRuntimeSupported(image string) bool {
+func MCPRuntimeSupported(image string) bool {
 	rt := AgentRuntimeForImage(image)
 	return rt == AgentRuntimeClaude || rt == AgentRuntimePi
 }
@@ -117,7 +115,7 @@ func mcpRuntimeSupported(image string) bool {
 // set it. CLAUDE_DISALLOWED_TOOLS is the user's own variable and is never
 // touched.
 func applyMCPServersEnv(env []corev1.EnvVar, k *aiv1alpha1.Knight, image string) []corev1.EnvVar {
-	if !mcpRuntimeSupported(image) {
+	if !MCPRuntimeSupported(image) {
 		return env
 	}
 	taken := make(map[string]bool, len(env))
@@ -206,7 +204,7 @@ func mergeMCPJSONOK(user, op string) (string, bool) {
 // not parsable JSON, so it is kept untouched. It returns "" when the servers
 // are rendered (or there are none, or the runtime is not claude-knight).
 func MCPServersIgnored(k *aiv1alpha1.Knight, image string) string {
-	if len(k.Spec.MCPServers) == 0 || !mcpRuntimeSupported(image) {
+	if len(k.Spec.MCPServers) == 0 || !MCPRuntimeSupported(image) {
 		return ""
 	}
 	servers, _ := renderMCP(k.Spec.MCPServers, nil)

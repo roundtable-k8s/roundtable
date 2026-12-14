@@ -139,7 +139,7 @@ const (
 	// names the missing Secret/key (MCPHeaderDuplicate: a header repeated in
 	// a different case); the pod would otherwise fail to start
 	// with CreateContainerConfigError. Absent when no headersFrom are
-	// rendered (no headers, or a runtime other than claude-knight).
+	// rendered (no headers, or a runtime other than claude-knight or pi-knight).
 	ConditionKnightMCPHeadersReady = "MCPHeadersReady"
 
 	// ReasonMCPHeaderSecretsFound means every referenced Secret key exists.
@@ -157,7 +157,7 @@ const (
 	ReasonMCPHeaderSecretUnreadable = "MCPHeaderSecretUnreadable"
 
 	// ReasonMCPServersUnsupported means spec.mcpServers is set on a runtime
-	// that has no MCP client (anything but claude-knight); nothing is rendered.
+	// that has no MCP client (anything but claude-knight or pi-knight); nothing is rendered.
 	ReasonMCPServersUnsupported = "MCPServersUnsupported"
 
 	// ReasonMCPServersIgnored means the user's MCP_SERVERS_JSON env entry is

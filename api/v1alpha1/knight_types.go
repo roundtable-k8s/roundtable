@@ -1157,7 +1157,7 @@ func init() {
 	SchemeBuilder.Register(&Knight{}, &KnightList{})
 }
 
-// KnightMCPServer is a remote MCP server wired into a claude-knight pod.
+// KnightMCPServer is a remote MCP server wired into a claude-knight or pi-knight pod.
 type KnightMCPServer struct {
 	// name is the server name; tools are exposed as mcp__<name>__<tool>.
 	// +kubebuilder:validation:Required

@@ -1394,13 +1394,13 @@ const (
 // later is noticed on the next poll). A header repeated in a different case on one server is reported
 // too (MCPHeaderDuplicate). Only key presence is checked; values never reach a
 // condition, event or log line. The condition is removed when no headers are
-// rendered (none declared, or not a claude-knight image).
+// rendered (none declared, or the runtime is neither claude-knight nor pi-knight).
 func (r *KnightReconciler) setMCPHeadersCondition(ctx context.Context, knight *aiv1alpha1.Knight) mcpHeadersState {
 	type ref struct{ secret, key string }
 	var refs []ref
 	var dups []string
 	seen := map[ref]bool{}
-	if knightpkg.AgentRuntimeForImage(knightpkg.EffectiveImage(knight, r.DefaultImage)) == knightpkg.AgentRuntimeClaude {
+	if knightpkg.MCPRuntimeSupported(knightpkg.EffectiveImage(knight, r.DefaultImage)) {
 		for _, s := range knight.Spec.MCPServers {
 			unique := knightpkg.UniqueMCPHeaders(s.HeadersFrom)
 			if len(unique) < len(s.HeadersFrom) {
