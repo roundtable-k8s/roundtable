@@ -99,8 +99,15 @@ func renderMCP(servers []aiv1alpha1.KnightMCPServer, taken map[string]bool) (str
 	return string(b), vars
 }
 
-// applyMCPServersEnv adds the rendered MCP env to env for claude-knight
-// images; other runtimes get nothing. Each headersFrom entry becomes an env
+// MCPRuntimeSupported reports whether the image's runtime consumes
+// MCP_SERVERS_JSON (claude-knight and pi-knight).
+func MCPRuntimeSupported(image string) bool {
+	rt := AgentRuntimeForImage(image)
+	return rt == AgentRuntimeClaude || rt == AgentRuntimePi
+}
+
+// applyMCPServersEnv adds the rendered MCP env to env for claude-knight and
+// pi-knight images; other runtimes get nothing. Each headersFrom entry becomes an env
 // var whose valueFrom is a secretKeyRef copied from the spec. If the user
 // already set a variable via env, the user's entries are kept and the
 // operator's are merged in (the user's servers win on a name clash). A user
@@ -108,7 +115,7 @@ func renderMCP(servers []aiv1alpha1.KnightMCPServer, taken map[string]bool) (str
 // set it. CLAUDE_DISALLOWED_TOOLS is the user's own variable and is never
 // touched.
 func applyMCPServersEnv(env []corev1.EnvVar, k *aiv1alpha1.Knight, image string) []corev1.EnvVar {
-	if AgentRuntimeForImage(image) != AgentRuntimeClaude {
+	if !MCPRuntimeSupported(image) {
 		return env
 	}
 	taken := make(map[string]bool, len(env))
@@ -197,7 +204,7 @@ func mergeMCPJSONOK(user, op string) (string, bool) {
 // not parsable JSON, so it is kept untouched. It returns "" when the servers
 // are rendered (or there are none, or the runtime is not claude-knight).
 func MCPServersIgnored(k *aiv1alpha1.Knight, image string) string {
-	if len(k.Spec.MCPServers) == 0 || AgentRuntimeForImage(image) != AgentRuntimeClaude {
+	if len(k.Spec.MCPServers) == 0 || !MCPRuntimeSupported(image) {
 		return ""
 	}
 	servers, _ := renderMCP(k.Spec.MCPServers, nil)

@@ -1347,13 +1347,13 @@ func (r *KnightReconciler) updateStatus(ctx context.Context, knight *aiv1alpha1.
 }
 
 // setMCPServersCondition sets Degraded=True (MCPServersUnsupported) when
-// spec.mcpServers is set on a runtime that is not claude-knight; the pod
+// spec.mcpServers is set on a runtime that is neither claude-knight nor pi-knight; the pod
 // builder renders nothing in that case. The condition is removed otherwise.
 func (r *KnightReconciler) setMCPServersCondition(knight *aiv1alpha1.Knight) {
 	c := meta.FindStatusCondition(knight.Status.Conditions, aiv1alpha1.ConditionKnightDegraded)
 	image := knightpkg.EffectiveImage(knight, r.DefaultImage)
 	unsupported := len(knight.Spec.MCPServers) > 0 &&
-		knightpkg.AgentRuntimeForImage(image) != knightpkg.AgentRuntimeClaude
+		!knightpkg.MCPRuntimeSupported(image)
 	if !unsupported {
 		if why := knightpkg.MCPServersIgnored(knight, image); why != "" {
 			meta.SetStatusCondition(&knight.Status.Conditions, metav1.Condition{
@@ -1374,7 +1374,7 @@ func (r *KnightReconciler) setMCPServersCondition(knight *aiv1alpha1.Knight) {
 		Type:               aiv1alpha1.ConditionKnightDegraded,
 		Status:             metav1.ConditionTrue,
 		Reason:             aiv1alpha1.ReasonMCPServersUnsupported,
-		Message:            "spec.mcpServers is only supported for claude-knight images; no MCP servers are rendered",
+		Message:            "spec.mcpServers is only supported for claude-knight and pi-knight images; no MCP servers are rendered",
 		ObservedGeneration: knight.Generation,
 	})
 }
@@ -1394,13 +1394,13 @@ const (
 // later is noticed on the next poll). A header repeated in a different case on one server is reported
 // too (MCPHeaderDuplicate). Only key presence is checked; values never reach a
 // condition, event or log line. The condition is removed when no headers are
-// rendered (none declared, or not a claude-knight image).
+// rendered (none declared, or the runtime is neither claude-knight nor pi-knight).
 func (r *KnightReconciler) setMCPHeadersCondition(ctx context.Context, knight *aiv1alpha1.Knight) mcpHeadersState {
 	type ref struct{ secret, key string }
 	var refs []ref
 	var dups []string
 	seen := map[ref]bool{}
-	if knightpkg.AgentRuntimeForImage(knightpkg.EffectiveImage(knight, r.DefaultImage)) == knightpkg.AgentRuntimeClaude {
+	if knightpkg.MCPRuntimeSupported(knightpkg.EffectiveImage(knight, r.DefaultImage)) {
 		for _, s := range knight.Spec.MCPServers {
 			unique := knightpkg.UniqueMCPHeaders(s.HeadersFrom)
 			if len(unique) < len(s.HeadersFrom) {

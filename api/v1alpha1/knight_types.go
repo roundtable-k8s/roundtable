@@ -262,7 +262,7 @@ type KnightSpec struct {
 	Env []corev1.EnvVar `json:"env,omitempty"`
 
 	// mcpServers declares remote MCP servers the knight uses. Rendered only
-	// for claude-knight images (into MCP_SERVERS_JSON); on any other runtime nothing is rendered and
+	// for claude-knight and pi-knight images (into MCP_SERVERS_JSON); on any other runtime nothing is rendered and
 	// the Degraded condition is set with reason MCPServersUnsupported.
 	// Prefer a CLI in the tools image; use MCP for services with no CLI.
 	// A user MCP_SERVERS_JSON set in env via valueFrom cannot be merged: it is kept
@@ -1157,7 +1157,7 @@ func init() {
 	SchemeBuilder.Register(&Knight{}, &KnightList{})
 }
 
-// KnightMCPServer is a remote MCP server wired into a claude-knight pod.
+// KnightMCPServer is a remote MCP server wired into a claude-knight or pi-knight pod.
 type KnightMCPServer struct {
 	// name is the server name; tools are exposed as mcp__<name>__<tool>.
 	// +kubebuilder:validation:Required
