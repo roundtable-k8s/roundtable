@@ -966,4 +966,22 @@ var _ = Describe("PodBuilder browser image", func() {
 		GinkgoT().Setenv("KNIGHT_BROWSER_IMAGE", "reg.example.com/chrome:9")
 		Expect(BrowserImageFromEnv()).To(Equal("reg.example.com/chrome:9"))
 	})
+
+	It("points agent-browser at the sidecar via CDP env", func() {
+		k := newKnight()
+		k.Spec.Capabilities = &aiv1alpha1.KnightCapabilities{Browser: true}
+		spec := NewPodBuilder(k, "img:1").WithBrowser().Build(context.Background())
+		env := map[string]string{}
+		for _, c := range spec.Containers {
+			if c.Name == "browser" {
+				continue
+			}
+			for _, e := range c.Env {
+				env[e.Name] = e.Value
+			}
+		}
+		Expect(env).To(HaveKeyWithValue("BROWSER_ENABLED", "true"))
+		Expect(env).To(HaveKeyWithValue("BROWSER_CDP_URL", "http://localhost:9222"))
+		Expect(env).To(HaveKeyWithValue("AGENT_BROWSER_CDP", "http://localhost:9222"))
+	})
 })
