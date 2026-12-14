@@ -205,7 +205,7 @@ networkPolicy:
 | `knightSecurity.runAsUser` / `.runAsGroup` / `.fsGroup` | int | `1000` | Pod-level security context applied to every knight pod |
 | `knightSecurity.fsGroupChangePolicy` | string | `OnRootMismatch` | Stops the kubelet from recursively chowning a knight's volumes on every pod mount |
 
-**Looking up a newer browser image.** The default is pinned as `tag@sha256:digest` (Chrome 159.0.8154.13, published 2026-11-23). To move to a newer one, pick a tag from <https://hub.docker.com/r/chromedp/headless-shell/tags> and resolve its digest with `crane digest docker.io/chromedp/headless-shell:<tag>` (or `docker buildx imagetools inspect`). Then either set `knight.browserImage` to `docker.io/chromedp/headless-shell:<tag>@<digest>`, or update `DefaultBrowserImage` in `internal/knight/pod_builder.go` and the default quoted above. Nothing tracks this automatically and CI never pulls the image.
+**Looking up a newer browser image.** The default is pinned as `tag@sha256:digest` (Chrome 159.0.8154.13, published 2026-11-23). To move to a newer one, pick a tag from <https://hub.docker.com/r/chromedp/headless-shell/tags> and resolve its digest with `crane digest docker.io/chromedp/headless-shell:<tag>` (or `docker buildx imagetools inspect`). Then either set `knight.browserImage` to `docker.io/chromedp/headless-shell:<tag>@<digest>`, or update `DefaultBrowserImage` in `internal/knight/pod_builder.go` and the default quoted above. The constant carries a `renovate:` annotation for a regex manager, but CI never pulls the image.
 
 ### Pod Security
 

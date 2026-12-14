@@ -939,6 +939,9 @@ func (b *PodBuilder) WithGitSync() *PodBuilder {
 	return b
 }
 
+// browserCDPURL is the sidecar's Chrome DevTools endpoint (shared pod network).
+const browserCDPURL = "http://localhost:9222"
+
 // DefaultBrowserImage is the browser sidecar image used when the operator is
 // not configured with KNIGHT_BROWSER_IMAGE. Pinned to a version tag so knight
 // pods are reproducible; bump deliberately.
@@ -947,11 +950,13 @@ func (b *PodBuilder) WithGitSync() *PodBuilder {
 // https://hub.docker.com/r/chromedp/headless-shell/tags, confirm it exists
 // (`crane digest docker.io/chromedp/headless-shell:<tag>`), update this
 // constant (as `<tag>@<digest>`) and the default shown in docs/helm-values.md. Nothing (e.g.
-// Renovate) tracks this constant automatically, and CI never pulls the image.
+// Renovate) is configured here by default; CI never pulls the image.
 // The current value is tag 159.0.8154.13 (published 2026-11-23, the 'stable'
 // tag at the time) pinned by digest, verified 2026-11-26. Keep the
 // `tag@sha256:digest` form so the tag stays readable and the digest is what
 // the kubelet resolves.
+//
+// renovate: datasource=docker depName=docker.io/chromedp/headless-shell
 const DefaultBrowserImage = "docker.io/chromedp/headless-shell:159.0.8154.13@sha256:381353d3530ab9d579d2fe8b9c0f4519c995617f5a71daf6bb649e2d12005bd9"
 
 // BrowserImageFromEnv returns KNIGHT_BROWSER_IMAGE, or "" when unset.
@@ -1046,7 +1051,11 @@ func (b *PodBuilder) Build(ctx context.Context) corev1.PodSpec {
 	// Browser capability
 	if b.knight.Spec.Capabilities != nil && b.knight.Spec.Capabilities.Browser {
 		env = append(env, corev1.EnvVar{Name: "BROWSER_ENABLED", Value: "true"})
-		env = append(env, corev1.EnvVar{Name: "BROWSER_CDP_URL", Value: "http://localhost:9222"})
+		env = append(env, corev1.EnvVar{Name: "BROWSER_CDP_URL", Value: browserCDPURL})
+		// agent-browser reads AGENT_BROWSER_CDP and attaches to the sidecar's
+		// Chrome instead of downloading Chrome-for-Testing, which default-deny
+		// egress blocks.
+		env = append(env, corev1.EnvVar{Name: "AGENT_BROWSER_CDP", Value: browserCDPURL})
 	}
 
 	if b.knight.Spec.Effort != "" {
