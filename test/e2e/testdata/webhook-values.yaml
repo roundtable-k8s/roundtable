@@ -20,5 +20,3 @@ gateway:
   natsURL: nats://nats.database.svc:4222
   hooks:
     enabled: true
-planner:
-  enabled: false

@@ -146,12 +146,12 @@ this order:
    `spec.planner.knightRef`, else the Knight `<table>-planner` the table owns.
    Planning waits (up to the planning timeout) for a table planner that is not
    created yet.
-3. Deprecated: a knight labelled `ai.roundtable.io/role=planner` that carries
-   no other table's `ai.roundtable.io/round-table` label (the old install-wide
-   planner, Helm `planner.enabled=true`). The mission gets a
-   `DeprecatedPlanner` warning event.
 
-A mission is never planned by another table's planner. The gateway's
+There is no other fallback (#1238): a mission with no RoundTable, or on a table
+with `spec.planner.enabled: false`, must name its planner in `spec.planner`,
+else planning fails with "no planner knight". The
+`ai.roundtable.io/role=planner` label is not used to find a planner. A mission
+is never planned by another table's planner. The gateway's
 `POST /v1/missions` uses the same order when `planner.knight` is omitted.
 
 Every non-ephemeral RoundTable gets a planner unless `spec.planner.enabled` is
@@ -186,8 +186,10 @@ planner.
 A hand edit to the table-owned planner Knight lasts only until the table's
 planner settings change: the controller rewrites the Knight when the hash of
 those settings changes, not on every reconcile. To keep a customised planner,
-set `spec.planner.knightRef` to a Knight you manage, or set
-`spec.planner.enabled: false` and manage the planner yourself.
+set `spec.planner.knightRef` to a Knight you manage. With
+`spec.planner.enabled: false` the table has no planner, so each meta-mission on
+it must name its own in `spec.planner` (`knightRef`, `templateName` or
+`ephemeralSpec`).
 
 **Mission knights and the sandbox runtime (#483):**
 

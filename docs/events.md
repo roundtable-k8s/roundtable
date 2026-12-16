@@ -96,7 +96,6 @@ the kind and the message. Its look-at-next is the Mission's status.
 | `Timeout` | Mission controller | The mission exceeded its TTL ("Mission exceeded TTL") and moves to cleanup | The mission's TTL setting and status |
 | `ResultsNotRetained` | Mission controller | Storing the mission's results to NATS KV failed during cleanup (once); cleanup continues without a `resultsRef` | The `ResultsRetained` condition; NATS KV health; [keeping mission output](keeping-mission-output.md) |
 | `BriefingPartialDelivery` | Mission briefing | The briefing reached fewer knights than it was sent to | `kubectl get knights`; NATS consumer state of the missing ones |
-| `DeprecatedPlanner` | Mission planner | The planner was found by the deprecated `role=planner` label | Set `spec.planner.knightRef` on the RoundTable |
 
 ## Completion webhooks (Chain and Mission)
 

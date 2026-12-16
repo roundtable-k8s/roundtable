@@ -21,8 +21,6 @@ dashboard:
   enabled: false
 gateway:
   enabled: false
-planner:
-  enabled: false
 telemetry:
   enabled: true
   collector:
