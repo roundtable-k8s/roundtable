@@ -151,6 +151,11 @@ type TaskPayload struct {
 	// Task domain the dispatcher routed on.
 	Domain *string `json:"domain,omitempty,omitzero"`
 
+	// Per-task reasoning effort: `low`, `medium`, `high`, `xhigh` or `max`. Overrides
+	// the knight's `KNIGHT_EFFORT` default for this task only; empty or an
+	// unrecognised value means the knight default.
+	Effort *string `json:"effort,omitempty,omitzero"`
+
 	// Knight that sent the task; a knight skips tasks it sent itself.
 	From *string `json:"from,omitempty,omitzero"`
 
@@ -234,6 +239,10 @@ type TaskPayload_2 map[string]interface{}
 // present when set, so the payload stays additive; consumers ignore fields they do
 // not know.
 type TaskResult struct {
+	// What the task produced (report URL, workspace file, ticket), from a final
+	// fenced `artifacts` block (omitted when none).
+	Artifacts []TaskResultArtifactsElem `json:"artifacts,omitempty,omitzero"`
+
 	// Echo of the task's attempt number (set only on a manual retry).
 	Attempt *int `json:"attempt,omitempty,omitzero"`
 
@@ -300,17 +309,21 @@ type TaskResult struct {
 	// Tokens corresponds to the JSON schema field "tokens".
 	Tokens TaskResultTokens `json:"tokens"`
 
-	// Tool calls the agent made (pi-knight and claude-knight).
+	// Tool calls the agent made (pi-knight and claude-knight). 0 on a failure result
+	// (lost, invalid, refused, or a task that failed with an error) means not
+	// counted, like `cost` and `tokens`; tools may have run before the failure.
 	ToolCalls *float64 `json:"tool_calls,omitempty,omitzero"`
 
 	// The task failed because the model provider was briefly unavailable, after the
 	// runtime's own retries. Safe to retry later. Never set for a task that failed on
-	// its own terms or was refused.
+	// its own terms or was refused, nor on a successful result. Only set when
+	// `success` is false; `transientReason` accompanies it.
 	Transient *bool `json:"transient,omitempty,omitzero"`
 
-	// Why a transient failure happened. `overloaded`: the provider answered HTTP 529.
-	// `provider_5xx`: it answered 500, 502, 503 or 504. `network`: a connection reset
-	// or timeout to the provider.
+	// Why a transient failure happened. Only present together with `transient: true`,
+	// which only appears on a failed result (`success: false`). `overloaded`: the
+	// provider answered HTTP 529. `provider_5xx`: it answered 500, 502, 503 or 504.
+	// `network`: a connection reset or timeout to the provider.
 	TransientReason *TaskResultTransientReason `json:"transientReason,omitempty,omitzero"`
 
 	// Agent turns (pi-knight and claude-knight).
@@ -323,6 +336,28 @@ type TaskResult struct {
 	// Review verdict from a final `Verdict:` line (omitted when none).
 	Verdict *TaskResultVerdict `json:"verdict,omitempty,omitzero"`
 }
+
+// Something the task produced. At least one of `url` or `path` is set.
+type TaskResultArtifactsElem struct {
+	// Free text such as `report`, `file`, `ticket`, `link`.
+	Kind *string `json:"kind,omitempty,omitzero"`
+
+	// MIME type, e.g. `text/markdown`.
+	MediaType *string `json:"mediaType,omitempty,omitzero"`
+
+	// Short label for the artifact.
+	Name string `json:"name"`
+
+	// Workspace-relative path; never absolute, never contains `..`.
+	Path *string `json:"path,omitempty,omitzero"`
+
+	// http(s) URL of the artifact.
+	URL *string `json:"url,omitempty,omitzero"`
+}
+
+type TaskResultArtifactsElem_0 map[string]interface{}
+
+type TaskResultArtifactsElem_1 map[string]interface{}
 
 type TaskResultBilling string
 

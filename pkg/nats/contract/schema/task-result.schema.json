@@ -86,7 +86,7 @@
     "tool_calls": {
       "type": "number",
       "minimum": 0,
-      "description": "Tool calls the agent made (pi-knight and claude-knight)."
+      "description": "Tool calls the agent made (pi-knight and claude-knight). 0 on a failure result (lost, invalid, refused, or a task that failed with an error) means not counted, like `cost` and `tokens`; tools may have run before the failure."
     },
     "turns": {
       "type": "number",
@@ -139,6 +139,58 @@
       ],
       "description": "Review verdict from a final `Verdict:` line (omitted when none)."
     },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Short label for the artifact."
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "Free text such as `report`, `file`, `ticket`, `link`."
+          },
+          "url": {
+            "type": "string",
+            "pattern": "^https?://",
+            "description": "http(s) URL of the artifact."
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Workspace-relative path; never absolute, never contains `..`."
+          },
+          "mediaType": {
+            "type": "string",
+            "description": "MIME type, e.g. `text/markdown`."
+          }
+        },
+        "description": "Something the task produced. At least one of `url` or `path` is set.",
+        "anyOf": [
+          {
+            "required": [
+              "url"
+            ]
+          },
+          {
+            "required": [
+              "path"
+            ]
+          }
+        ]
+      },
+      "maxItems": 20,
+      "description": "What the task produced (report URL, workspace file, ticket), from a final fenced `artifacts` block (omitted when none)."
+    },
     "refused": {
       "enum": [
         "credits",
@@ -148,7 +200,7 @@
     },
     "transient": {
       "type": "boolean",
-      "description": "The task failed because the model provider was briefly unavailable, after the runtime's own retries. Safe to retry later. Never set for a task that failed on its own terms or was refused."
+      "description": "The task failed because the model provider was briefly unavailable, after the runtime's own retries. Safe to retry later. Never set for a task that failed on its own terms or was refused, nor on a successful result. Only set when `success` is false; `transientReason` accompanies it."
     },
     "transientReason": {
       "enum": [
@@ -156,7 +208,7 @@
         "provider_5xx",
         "network"
       ],
-      "description": "Why a transient failure happened. `overloaded`: the provider answered HTTP 529. `provider_5xx`: it answered 500, 502, 503 or 504. `network`: a connection reset or timeout to the provider."
+      "description": "Why a transient failure happened. Only present together with `transient: true`, which only appears on a failed result (`success: false`). `overloaded`: the provider answered HTTP 529. `provider_5xx`: it answered 500, 502, 503 or 504. `network`: a connection reset or timeout to the provider."
     },
     "usage_limited": {
       "type": "boolean",

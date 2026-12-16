@@ -1,0 +1,19 @@
+{
+  "task_id": "t-1",
+  "knight": "galahad",
+  "success": true,
+  "result": "Briefing written.\n\n```artifacts\n[{\"name\":\"Daily briefing\",\"kind\":\"report\",\"url\":\"https://example.com/briefings/2026-12-10\"},{\"name\":\"Raw notes\",\"kind\":\"file\",\"path\":\"notes/2026-12-10.md\",\"mediaType\":\"text/markdown\"}]\n```",
+  "duration_ms": 5000,
+  "cost": 0.0125,
+  "tokens": {
+    "input": 1200,
+    "output": 340
+  },
+  "model": "claude-opus-5-5",
+  "tool_calls": 4,
+  "timestamp": "2026-11-24T10:00:05.000Z",
+  "artifacts": [
+    { "name": "Daily briefing", "kind": "report", "url": "https://example.com/briefings/2026-12-10" },
+    { "name": "Raw notes", "kind": "file", "path": "notes/2026-12-10.md", "mediaType": "text/markdown" }
+  ]
+}

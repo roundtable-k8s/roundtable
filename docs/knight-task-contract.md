@@ -122,7 +122,7 @@ Published to `<prefix>.results.<taskId>`. Both spellings are accepted:
 | `transient` / `transientReason` | Optional: `transient: true` marks a failure caused by the model provider rather than the task (overloaded, 5xx, network); `transientReason` is `overloaded`, `provider_5xx` or `network`. A Chain may retry such a step after a backoff (`providerOverload.maxRetries` in [helm-values.md](helm-values.md)); the reason becomes the `reason` label of `roundtable_chain_provider_retries_total`. Absent or `false` means the failure is not retried. |
 | `model` | Optional: the model actually used. The chain controller records it in `status.stepStatuses[].model`. Report it whether or not the task carried an override. |
 
-### Structured results: `prs` and `verdict`
+### Structured results: `prs`, `verdict` and `artifacts`
 
 Optional, additive fields so consumers never have to parse prose (a result that
 says `#245` instead of a URL used to stall the review loop):
@@ -141,6 +141,7 @@ says `#245` instead of a URL used to stall the review loop):
 |-------|---------|
 | `prs` | Pull requests the task opened or updated: `{repo, number, url, action}` with `action` one of `opened` or `updated`. |
 | `verdict` | A review outcome: `ship_it`, `needs_changes`, or `null`/absent when the task is not a review. |
+| `artifacts` | Optional: what a task that opens no pull request produced (report URL, workspace file, ticket), at most 20 items. Each is `{name, kind?, url?, path?, mediaType?}`: `name` is required, at least one of `url` (http(s)) or `path` (workspace-relative, never absolute, no `..`) is set, `kind` is free text such as `report`, `file`, `ticket`, `link`. The knight runtime fills it from the final fenced `artifacts` block of its output; absent when there is none. The operator decodes and preserves it but nothing reads it yet. |
 
 ### Usage: `cost`, `billing` and `tokens`
 

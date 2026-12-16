@@ -268,6 +268,10 @@ type TaskResult struct {
 	// PRs lists pull requests the task opened or updated (optional).
 	PRs []PRRef `json:"prs,omitempty"`
 
+	// Artifacts lists what the task produced besides pull requests, at most
+	// 20 (optional). Not read by the operator yet.
+	Artifacts []Artifact `json:"artifacts,omitempty"`
+
 	// Verdict is a review verdict: "ship_it", "needs_changes" or null/absent
 	// (optional). Use Structured() to read it with a prose fallback.
 	Verdict string `json:"verdict,omitempty"`
