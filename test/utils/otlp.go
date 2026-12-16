@@ -256,6 +256,38 @@ func ParseTempoTrace(body string) ([]Span, error) {
 	return spans, nil
 }
 
+// SearchFindsTrace reports whether a Tempo search response (GET /api/search:
+// {"traces":[{"traceID":...}]}) lists traceID. Tempo drops leading zeros from
+// the IDs it returns, so both sides are compared padded to 32 hex characters.
+func SearchFindsTrace(body, traceID string) (bool, error) {
+	var resp struct {
+		Traces []struct {
+			TraceID string `json:"traceID"`
+		} `json:"traces"`
+	}
+	if err := json.Unmarshal([]byte(body), &resp); err != nil {
+		return false, fmt.Errorf("parse Tempo search: %w", err)
+	}
+	want := padTraceID(traceID)
+	for _, tr := range resp.Traces {
+		if padTraceID(tr.TraceID) == want {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// padTraceID lower-cases a hex trace ID and left-pads it with zeros to 32
+// characters, so an ID Tempo rendered without its leading zeros matches the
+// ID the run started with.
+func padTraceID(id string) string {
+	id = strings.ToLower(id)
+	if len(id) < 32 {
+		id = strings.Repeat("0", 32-len(id)) + id
+	}
+	return id
+}
+
 // normalizeID returns id as lower-cased hex of hexLen characters when id is
 // base64, and lower-cased id otherwise.
 func normalizeID(id string, hexLen int) string {
