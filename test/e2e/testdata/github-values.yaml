@@ -18,5 +18,3 @@ dashboard:
   enabled: false
 gateway:
   enabled: false
-planner:
-  enabled: false

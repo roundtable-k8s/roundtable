@@ -84,10 +84,10 @@ func plannerTestClient(objs ...client.Object) client.Client {
 		WithStatusSubresource(&aiv1alpha1.Mission{}, &aiv1alpha1.Knight{}).Build()
 }
 
-// TestOptionsOnlyPlannerUsesRoleLabelledKnight: spec.planner with only
-// options and no knightRef, templateName or ephemeralSpec uses the knight
-// labelled ai.roundtable.io/role=planner and keeps the options (#534).
-func TestOptionsOnlyPlannerUsesRoleLabelledKnight(t *testing.T) {
+// TestOptionsOnlyPlannerUsesTablePlanner: spec.planner with only options and
+// no knightRef, templateName or ephemeralSpec uses the table's planner and
+// keeps the options (#534, #566).
+func TestOptionsOnlyPlannerUsesTablePlanner(t *testing.T) {
 	opts := &aiv1alpha1.MissionPlanner{
 		TimeoutSeconds:       900,
 		MaxChains:            3,
@@ -96,17 +96,16 @@ func TestOptionsOnlyPlannerUsesRoleLabelledKnight(t *testing.T) {
 		Context:              "extra context",
 	}
 	c := plannerTestClient(
-		plannerTestMission(opts.DeepCopy()),
-		// Another mission's ephemeral planner is not a table planner.
-		roleKnight("a-other-planner", map[string]string{aiv1alpha1.LabelEphemeral: "true"}),
+		onTableA(plannerTestMission(opts.DeepCopy())),
+		plannerTestTable("a", nil), tablePlanner("a"),
 		roleKnight("planner", nil),
 	)
 
 	m := reconcilePlanning(t, c)
 
 	got := m.Spec.Planner
-	if aiv1alpha1.RefName(got.KnightRef) != "planner" {
-		t.Fatalf("knightRef = %q, want the role-labelled knight %q", aiv1alpha1.RefName(got.KnightRef), "planner")
+	if aiv1alpha1.RefName(got.KnightRef) != "a-planner" {
+		t.Fatalf("knightRef = %q, want the table's planner %q", aiv1alpha1.RefName(got.KnightRef), "a-planner")
 	}
 	if got.TimeoutSeconds != 900 || got.MaxChains != 3 || got.MaxKnights != 4 ||
 		!got.AllowSkillGeneration || got.Context != "extra context" {
@@ -122,34 +121,48 @@ func TestOptionsOnlyPlannerUsesRoleLabelledKnight(t *testing.T) {
 	}
 }
 
-// TestOptionsOnlyPlannerWithoutLabelledKnightFails: with no role-labelled
-// knight the mission's planning fails with an error naming both fixes.
-func TestOptionsOnlyPlannerWithoutLabelledKnightFails(t *testing.T) {
-	c := plannerTestClient(plannerTestMission(&aiv1alpha1.MissionPlanner{TimeoutSeconds: 900, MaxChains: 3}))
-
-	m := reconcilePlanning(t, c)
-
-	if aiv1alpha1.RefName(m.Spec.Planner.KnightRef) != "" {
-		t.Errorf("knightRef = %q, want empty", aiv1alpha1.RefName(m.Spec.Planner.KnightRef))
-	}
-	if m.Spec.Planner.TimeoutSeconds != 900 || m.Spec.Planner.MaxChains != 3 {
-		t.Errorf("planner options changed: %+v", m.Spec.Planner)
+// assertNoPlanner checks that planning failed with errNoPlanner and that no
+// planner knight was picked.
+func assertNoPlanner(t *testing.T, m *aiv1alpha1.Mission) {
+	t.Helper()
+	if got := aiv1alpha1.RefName(m.Spec.Planner.KnightRef); got != "" {
+		t.Errorf("knightRef = %q, want empty", got)
 	}
 	pr := m.Status.PlanningResult
 	if pr == nil || pr.Error == "" {
 		t.Fatalf("expected a planning error, got %+v", pr)
 	}
-	for _, want := range []string{"spec.planner.knightRef", "ai.roundtable.io/role=planner", `"default"`} {
+	for _, want := range []string{"no planner knight", "spec.planner.knightRef", `"default"`} {
 		if !strings.Contains(pr.Error, want) {
 			t.Errorf("error %q does not mention %q", pr.Error, want)
 		}
 	}
+	if strings.Contains(pr.Error, aiv1alpha1.LabelRole) {
+		t.Errorf("error %q still advises labelling a knight", pr.Error)
+	}
+}
+
+// TestNoTablePlannerIgnoresRoleLabel: a mission with no table that names no
+// planner fails, even when a knight labelled ai.roundtable.io/role=planner
+// exists; the role-label fallback is gone (#1238). Its options are kept.
+func TestNoTablePlannerIgnoresRoleLabel(t *testing.T) {
+	c := plannerTestClient(
+		plannerTestMission(&aiv1alpha1.MissionPlanner{TimeoutSeconds: 900, MaxChains: 3}),
+		roleKnight("planner", nil),
+	)
+
+	m := reconcilePlanning(t, c)
+
+	if m.Spec.Planner.TimeoutSeconds != 900 || m.Spec.Planner.MaxChains != 3 {
+		t.Errorf("planner options changed: %+v", m.Spec.Planner)
+	}
+	assertNoPlanner(t, m)
 }
 
 // TestAbsentPlannerUsesDefaults: with spec.planner absent the operator fills
-// in the defaults and the role-labelled knight, as before.
+// in the defaults and the table's planner.
 func TestAbsentPlannerUsesDefaults(t *testing.T) {
-	c := plannerTestClient(plannerTestMission(nil), roleKnight("planner", nil))
+	c := plannerTestClient(onTableA(plannerTestMission(nil)), plannerTestTable("a", nil), tablePlanner("a"))
 
 	m := reconcilePlanning(t, c)
 
@@ -157,8 +170,8 @@ func TestAbsentPlannerUsesDefaults(t *testing.T) {
 	if got == nil {
 		t.Fatal("spec.planner not initialised")
 	}
-	if aiv1alpha1.RefName(got.KnightRef) != "planner" {
-		t.Errorf("knightRef = %q, want %q", aiv1alpha1.RefName(got.KnightRef), "planner")
+	if aiv1alpha1.RefName(got.KnightRef) != "a-planner" {
+		t.Errorf("knightRef = %q, want %q", aiv1alpha1.RefName(got.KnightRef), "a-planner")
 	}
 	if got.TimeoutSeconds != 600 || got.MaxChains != 10 || got.MaxKnights != 10 {
 		t.Errorf("defaults not applied: %+v", got)
@@ -168,8 +181,7 @@ func TestAbsentPlannerUsesDefaults(t *testing.T) {
 	}
 }
 
-// TestExplicitPlannerKnightRefIsKept: a named knightRef is not replaced by
-// the role-labelled knight.
+// TestExplicitPlannerKnightRefIsKept: a named knightRef is not replaced.
 func TestExplicitPlannerKnightRefIsKept(t *testing.T) {
 	c := plannerTestClient(
 		plannerTestMission(&aiv1alpha1.MissionPlanner{KnightRef: aiv1alpha1.LocalRef("mine")}),
@@ -208,7 +220,7 @@ func onTableA(m *aiv1alpha1.Mission) *aiv1alpha1.Mission {
 
 // TestMissionUsesItsTablePlanner: a mission on table A is planned by A's
 // planner, even when table B has one and a role-labelled knight exists
-// (#566).
+// (#566, #1238).
 func TestMissionUsesItsTablePlanner(t *testing.T) {
 	c := plannerTestClient(
 		onTableA(plannerTestMission(nil)),
@@ -278,47 +290,27 @@ func TestMissionWaitsForTablePlanner(t *testing.T) {
 	}
 }
 
-// TestDisabledTablePlannerFallsBackToRoleLabel: with the table's planner
-// disabled the role-labelled knight is used, with a deprecation warning, but
-// never another table's planner.
-func TestDisabledTablePlannerFallsBackToRoleLabel(t *testing.T) {
+// TestDisabledTablePlannerIgnoresRoleLabel: with the table's planner
+// disabled, a mission that names no planner fails with errNoPlanner even when
+// a knight labelled ai.roundtable.io/role=planner exists (#1238), and no
+// event other than the failure is recorded.
+func TestDisabledTablePlannerIgnoresRoleLabel(t *testing.T) {
 	disabled := &aiv1alpha1.RoundTablePlanner{Enabled: new(bool)}
 	c := plannerTestClient(
 		onTableA(plannerTestMission(nil)),
 		plannerTestTable("a", disabled), plannerTestTable("b", nil),
-		// Sorts first, but belongs to table b.
 		tablePlanner("b"),
 		roleKnight("planner", nil),
 	)
-	rec := record.NewFakeRecorder(10)
-	p := &Planner{Client: c, Recorder: rec}
-	key := types.NamespacedName{Name: "m", Namespace: "default"}
-	m := &aiv1alpha1.Mission{}
-	if err := c.Get(context.Background(), key, m); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.ReconcilePlanning(context.Background(), m); err != nil {
-		t.Fatalf("ReconcilePlanning: %v", err)
-	}
-	if err := c.Get(context.Background(), key, m); err != nil {
-		t.Fatal(err)
-	}
-	if got := aiv1alpha1.RefName(m.Spec.Planner.KnightRef); got != "planner" {
-		t.Fatalf("knightRef = %q, want the install-wide %q", got, "planner")
-	}
-	select {
-	case e := <-rec.Events:
-		if !strings.Contains(e, "DeprecatedPlanner") {
-			t.Errorf("event = %q, want DeprecatedPlanner", e)
-		}
-	default:
-		t.Error("no deprecation warning event")
-	}
+
+	m := reconcilePlanning(t, c)
+
+	assertNoPlanner(t, m)
 }
 
 // TestEnabledTablePlannerIsWaitedFor is the control for the disabled test
-// above: the same fixture with the planner enabled (not disabled) does not
-// fall back to the role-labelled knight, it waits for the table's own planner.
+// above: the same fixture with the planner enabled (not disabled) waits for
+// the table's own planner.
 func TestEnabledTablePlannerIsWaitedFor(t *testing.T) {
 	c := plannerTestClient(
 		onTableA(plannerTestMission(nil)),

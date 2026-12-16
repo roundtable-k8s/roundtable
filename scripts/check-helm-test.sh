@@ -71,4 +71,10 @@ has "$n" 'secret y-gateway-token ' "NOTES ignores fullnameOverride (secret)"
 n="$(notes x --set gateway.auth.existingSecret=mine --set dashboard.ingress.enabled=true --set dashboard.ingress.host=rt.example.com)"
 has "$n" 'secret mine ' "NOTES ignores existingSecret"
 has "$n" 'http://rt.example.com' "NOTES lacks ingress host"
+# Leftover keys of the removed install-wide planner (#1238) are named, with
+# the upgrade note, and never fail the render.
+lacks "$n" 'no longer used' "NOTES warns about planner keys that are not set"
+n="$(notes x --set planner.enabled=true --set planner.natsPrefix=fleet-a --set planner.github.tokenSecretRef.name=gh)"
+has "$n" 'ignored: planner.enabled, planner.natsPrefix, planner.github\.' "NOTES does not name the leftover planner keys"
+has "$n" 'docs/helm-values.md' "NOTES planner warning lacks the upgrade note"
 echo "ok"

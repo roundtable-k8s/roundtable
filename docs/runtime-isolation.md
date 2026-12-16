@@ -22,8 +22,8 @@ The RuntimeClass is resolved in this order; the first one set wins:
 | 3 | Operator default `KNIGHT_DEFAULT_RUNTIME_CLASS` | Helm `isolation.runtimeClassName`, default `gvisor`; `""` turns the default off for the whole install |
 
 `Knight.spec.isolation.runtime: none` clears the result, whatever the three
-say. Helm `knights.<name>.runtimeClassName` and `planner.runtimeClassName` are
-rendered onto the Knight (order 1) and are empty by default.
+say. Helm `knights.<name>.runtimeClassName` is
+rendered onto the Knight (order 1) and is empty by default.
 
 The field is set on the pod spec shared by both backends, so it applies to
 `runtime: deployment` (Deployment pod template) and `runtime: sandbox`

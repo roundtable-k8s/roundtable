@@ -352,8 +352,8 @@ as written and no fields are merged in from the default.
 | `codingKnightDefaults.resources.limits` | map | `{cpu: "4", memory: 8Gi, ephemeral-storage: 20Gi}` | Limits for those knights |
 | `codingKnightDefaults.workspace.size` | string | `20Gi` | Workspace volume size for those knights that set no `workspace` |
 
-Set `knights.<name>.runtimeClassName` (and `planner.runtimeClassName`; both
-default to empty, meaning not set on the Knight) to run a knight under a
+Set `knights.<name>.runtimeClassName` (empty by default, meaning not set on
+the Knight) to run a knight under a
 specific RuntimeClass. Knights in a RoundTable inherit
 `RoundTable.spec.defaults.runtimeClassName` when unset, and otherwise get the
 operator default `isolation.runtimeClassName` (`gvisor`). Set
@@ -443,29 +443,46 @@ names, credentials and defaults, scaled to zero when idle; RoundTable
 `planner.taskTimeoutSeconds` are the install-wide defaults those table planners
 inherit (passed to the operator as `TABLE_PLANNER_DEFAULTS`). The table's
 `spec.planner`, then its `spec.defaults.model` / `spec.defaults.arsenals`, win
-over `planner.model` / `planner.arsenals`. The remaining keys only configure the
-old install-wide planner Knight `<release>-roundtable-operator-planner`, which
-is rendered only with `planner.enabled: true`.
+over `planner.model` / `planner.arsenals`. The chart renders no planner Knight
+of its own; see [the upgrade note](#upgrading-install-wide-planner-removed-1238).
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `planner.enabled` | bool | `false` | Deploy the old install-wide planner knight (no table, `fleet-a.tasks.operator.>`; the prefix can be overridden with `planner.natsPrefix`). Deprecated: missions fall back to it only when their table has no planner |
-| `planner.domain` | string | `operator` | Install-wide planner domain (table planners use `planner`) |
 | `planner.model` | string | `claude-sonnet-4-20250514` | Planner model; default for table planners |
 | `planner.skills` | list | `[operator, shared]` | Planner skills; default for table planners |
 | `planner.prompt` | object | `{}` | Prompt overrides (`identity`, `instructions`, `configMapRef`) for table planners |
-| `planner.natsPrefix` | string | `fleet-a` | NATS subject prefix of the install-wide planner |
-| `planner.envFrom` | list | `[]` | `envFrom` sources (ConfigMap/Secret refs) for the planner container |
 | `planner.concurrency` | int | `1` | Max concurrent tasks; default for table planners |
 | `planner.taskTimeoutSeconds` | int | `600` | Task timeout in seconds; default for table planners |
-| `planner.runtimeClassName` | string | `""` | Install-wide planner `spec.runtimeClassName` (table planners: `spec.planner.runtimeClassName`, then the table's defaults) |
-| `planner.nodeSelector` | map | `{}` | Install-wide planner knight `spec.nodeSelector` |
-| `planner.affinity` | object | `{}` | Install-wide planner knight `spec.affinity` |
-| `planner.tolerations` | list | `[]` | Install-wide planner knight `spec.tolerations` |
-| `planner.topologySpreadConstraints` | list | `[]` | Install-wide planner knight `spec.topologySpreadConstraints` |
-| `planner.priorityClassName` | string | `""` | Install-wide planner knight `spec.priorityClassName` |
 | `planner.arsenals` | list | `[{name: platform, repo: https://github.com/roundtable-k8s/arsenal.git, ref: main, periodSeconds: 300}]` | Ordered skill sources (`name`, `repo`, `ref`, `periodSeconds`, `image`, `oci`); first = base, later entries override per skill. Default for table planners. A table's own `arsenals` (planner, defaults) replaces this list, it is not merged with it, so repeat `platform` there if the planner still needs it |
-| `planner.github` | object | `{}` | Install-wide planner GitHub token: `tokenSecretRef.name` (Secret holding the token, mounted at `/var/run/secrets/roundtable/github/token`, `GITHUB_TOKEN_FILE`; unset by default) and `tokenSecretRef.key` (required; key within that Secret, a `corev1.SecretKeySelector` so `optional` is honoured too). Table planners use their table's `spec.github` instead. See [GitHub token file](#github-token-file) |
+
+#### Upgrading: install-wide planner removed (#1238)
+
+The old install-wide planner Knight `<release>-roundtable-operator-planner` and
+the role-label planner fallback are gone. After upgrading:
+
+- Helm deletes the `<release>-roundtable-operator-planner` Knight if it was
+  rendered (`planner.enabled: true`), and with it the workspace volume it owns.
+  Copy anything you need from that workspace first.
+- `planner.enabled`, `planner.domain`, `planner.natsPrefix`, `planner.envFrom`,
+  `planner.github`, `planner.runtimeClassName`, `planner.nodeSelector`,
+  `planner.affinity`, `planner.tolerations`, `planner.topologySpreadConstraints`
+  and `planner.priorityClassName` are ignored. A leftover one does not fail the
+  install; the release notes (`NOTES.txt`) name it. Remove them from your
+  values. Configure a table's planner with RoundTable `spec.planner` and its
+  `spec.defaults`, `spec.github` and scheduling instead.
+- A meta-mission that names no planner is planned only by its RoundTable's
+  planner. A mission with no table, or on a table with
+  `spec.planner.enabled: false`, must name its planner in `spec.planner`
+  (`knightRef`, `templateName` or `ephemeralSpec`), else it fails with "no
+  planner knight". A Knight labelled `ai.roundtable.io/role=planner` is no
+  longer picked up, and the `DeprecatedPlanner` event is gone. The same holds
+  for the gateway's `POST /v1/missions`: without a table planner,
+  `planner.knight` is required.
+- Missions or Triggers that name `roundtable-operator-planner` must drop the
+  name (to use the table's planner) or name another Knight.
+
+The table-owned planners keep the `ai.roundtable.io/role=planner` label; only
+the lookup by label is gone.
 
 #### Upgrade note: table planners (#566)
 
@@ -475,9 +492,9 @@ is rendered only with `planner.enabled: true`.
   when idle). A meta-mission that names no planner is planned by its table's
   planner.
 - The install-wide `<release>-roundtable-operator-planner` Knight is removed
-  unless you set `planner.enabled: true`. Missions that set
+  (since #1238 it can no longer be rendered). Missions that set
   `spec.planner.knightRef: {name: roundtable-operator-planner}` must drop it
-  (to use the table's planner) or keep `planner.enabled: true`.
+  to use the table's planner.
 - If a Knight named `<table>-planner` already exists and is not owned by the
   table, the table reports a `PlannerFailed` warning event and leaves it alone:
   rename it, or point the table at it with `spec.planner.knightRef`.
@@ -486,8 +503,7 @@ is rendered only with `planner.enabled: true`.
 ### GitHub token file
 
 GitHub App installation tokens expire after an hour, but env vars are frozen at
-pod start. Set `github.tokenSecretRef` (on a RoundTable, a Knight, or
-`planner.github` here) and the operator mounts that Secret read-only at
+pod start. Set `github.tokenSecretRef` (on a RoundTable or a Knight) and the operator mounts that Secret read-only at
 `/var/run/secrets/roundtable/github/token` and sets
 `GITHUB_TOKEN_FILE` to that path. The kubelet refreshes the file when the
 Secret rotates (about a minute later). The knight images' git credential helper

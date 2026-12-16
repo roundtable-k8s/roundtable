@@ -20,5 +20,3 @@ gateway:
   natsURL: nats://nats.database.svc:4222
   runs:
     enabled: true
-planner:
-  enabled: false

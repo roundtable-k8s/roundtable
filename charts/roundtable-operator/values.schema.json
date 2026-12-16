@@ -842,12 +842,6 @@
     "planner": {
       "type": "object",
       "properties": {
-        "enabled": {
-          "type": "boolean"
-        },
-        "domain": {
-          "type": "string"
-        },
         "model": {
           "type": "string"
         },
@@ -863,35 +857,8 @@
         "taskTimeoutSeconds": {
           "type": "integer"
         },
-        "runtimeClassName": {
-          "type": "string"
-        },
-        "nodeSelector": {
-          "type": "object"
-        },
-        "affinity": {
-          "type": "object"
-        },
-        "tolerations": {
-          "type": "array"
-        },
-        "topologySpreadConstraints": {
-          "type": "array"
-        },
-        "priorityClassName": {
-          "type": "string"
-        },
         "arsenals": {
           "type": "array"
-        },
-        "github": {
-          "type": "object"
-        },
-        "envFrom": {
-          "type": "array"
-        },
-        "natsPrefix": {
-          "type": "string"
         }
       }
     },
