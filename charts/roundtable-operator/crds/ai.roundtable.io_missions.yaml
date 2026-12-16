@@ -12282,6 +12282,13 @@ spec:
           status:
             description: status defines the observed state of Mission
             properties:
+              assemblyStartedAt:
+                description: |-
+                  assemblyStartedAt is when the mission entered the Assembling phase. The
+                  assembly timeout is measured from it, so time spent planning does not
+                  count against the assembly window.
+                format: date-time
+                type: string
               chainStatuses:
                 description: chainStatuses tracks the status of each mission chain.
                 items:

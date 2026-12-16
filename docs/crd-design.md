@@ -117,7 +117,7 @@ Every Pending/Running step becomes `Failed` with `error: "cancelled: <reason>"`,
 
 **Reconciliation Loop:**
 
-1. **Assembling** — Create ephemeral Knight CRs (owned by Mission) directly, always cold. Wait for all knights to reach Ready phase.
+1. **Assembling** — Create ephemeral Knight CRs (owned by Mission) directly, always cold. Wait for all knights to reach Ready phase. A recruited (existing) knight scaled to zero by `lifecycle.suspendPolicy: auto` counts as available: its first queued task wakes it. A knight suspended by hand (`spec.suspend: true`) does not wake and blocks assembly; the `KnightsReady` condition (reason `KnightSuspended`) and the timeout message name it as suspended. The assembly timeout (a third of `timeoutSeconds`, at least 3 minutes) runs from `status.assemblyStartedAt`, set when the mission enters Assembling, so time spent in Planning does not count against it.
 2. **Briefing** — Publish briefing message to `mission-{name}.briefing` NATS subject. Configure additional NATS consumers on participating knights for mission-scoped subjects.
 3. **Active** — Execute setup chains, then active chains. Monitor for objective completion or timeout.
 4. **Complete** — Set `Succeeded` or `Failed`. Execute teardown chains.
