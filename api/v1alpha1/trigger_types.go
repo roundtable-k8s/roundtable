@@ -879,6 +879,17 @@ type TriggerStatus struct {
 	// +optional
 	LastFiredAt *metav1.Time `json:"lastFiredAt,omitempty"`
 
+	// pendingKey is the dedupe key of the one event held back by
+	// spec.concurrency.minIntervalSeconds: it fires when the interval ends
+	// (trailing edge). Other events skipped inside the interval are
+	// coalesced into it. Cleared when a run starts.
+	// +optional
+	PendingKey string `json:"pendingKey,omitempty"`
+
+	// pendingSince is when the event in pendingKey was first held back.
+	// +optional
+	PendingSince *metav1.Time `json:"pendingSince,omitempty"`
+
 	// lastScheduledAt is the schedule time the CronJob last ran a job for
 	// (its status.lastScheduleTime; schedule source).
 	// +optional

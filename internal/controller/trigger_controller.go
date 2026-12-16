@@ -776,6 +776,8 @@ func (r *TriggerReconciler) messageHandler(nn types.NamespacedName) triggerMsgHa
 			if err := msg.Term(); err != nil {
 				log.Error(err, "Failed to terminate Trigger event")
 			}
+		case triggerDefer:
+			_ = msg.NakWithDelay(r.minIntervalDelay(ctx, nn))
 		default:
 			if err != nil {
 				log.Error(err, "Trigger event not handled, will retry")
@@ -885,6 +887,9 @@ const (
 	triggerTerm
 	// triggerRetry: try the event again later.
 	triggerRetry
+	// triggerDefer: the event is held for the end of minIntervalSeconds; nak
+	// it with a delay of that long (it is not an error).
+	triggerDefer
 )
 
 func (r *TriggerReconciler) fireLock(nn types.NamespacedName) *sync.Mutex {
@@ -1141,7 +1146,7 @@ func (r *TriggerReconciler) fire(ctx context.Context, nn types.NamespacedName, e
 	}
 
 	if reason := minIntervalSkip(trg, now, manual); reason != "" {
-		return skip(triggerHandled, "%s", reason)
+		return r.minIntervalHold(ctx, trg, now, key, reason, skip)
 	}
 	active, err := r.activeRuns(ctx, trg)
 	if err != nil {
@@ -1225,6 +1230,7 @@ func (r *TriggerReconciler) fire(ctx context.Context, nn types.NamespacedName, e
 	if err := r.recordFiring(ctx, nn, firing, func(st *aiv1alpha1.TriggerStatus) {
 		at := metav1.NewTime(now)
 		st.LastFiredAt = &at
+		st.PendingKey, st.PendingSince = "", nil
 		metrics.TriggerLastFiredTimestampSeconds.WithLabelValues(trg.Namespace, table, trg.Name).Set(float64(now.Unix()))
 		if !slices.Contains(st.ActiveRuns, name) {
 			st.ActiveRuns = append(st.ActiveRuns, name)
@@ -1257,6 +1263,49 @@ func minIntervalSkip(trg *aiv1alpha1.Trigger, now time.Time, manual *triggerManu
 			n, last.UTC().Format(time.RFC3339), last.Add(interval).UTC().Format(time.RFC3339))
 	}
 	return ""
+}
+
+// minIntervalHold handles an event skipped only because of
+// minIntervalSeconds. The first one is held: its key goes in status.pendingKey
+// and it is nak'd until the interval ends (trailing edge), so a burst becomes
+// at most two runs and no event waits longer than the interval. Its redelivery
+// is held again until then; any other event is coalesced into it and
+// acknowledged. A pending marker older than two intervals is stale (its
+// message is gone) and is taken over.
+func (r *TriggerReconciler) minIntervalHold(ctx context.Context, trg *aiv1alpha1.Trigger, now time.Time, key, reason string,
+	skip func(triggerOutcome, string, ...any) (triggerOutcome, error)) (triggerOutcome, error) {
+	interval := time.Duration(trg.Spec.Concurrency.MinIntervalSeconds) * time.Second
+	st := trg.Status
+	stale := st.PendingSince == nil || now.Sub(st.PendingSince.Time) > 2*interval
+	if st.PendingKey != "" && st.PendingKey != key && !stale {
+		return skip(triggerHandled, "%s; coalesced into the pending firing", reason)
+	}
+	if st.PendingKey != key || stale {
+		nn := client.ObjectKeyFromObject(trg)
+		since := metav1.NewTime(now)
+		if err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+			latest := &aiv1alpha1.Trigger{}
+			if err := r.reader().Get(ctx, nn, latest); err != nil {
+				return err
+			}
+			latest.Status.PendingKey, latest.Status.PendingSince = key, &since
+			return r.Status().Update(ctx, latest)
+		}); err != nil {
+			return triggerRetry, err
+		}
+	}
+	return skip(triggerDefer, "%s; held to fire once then", reason)
+}
+
+// minIntervalDelay is how long a held event waits: until the interval after
+// status.lastFiredAt ends.
+func (r *TriggerReconciler) minIntervalDelay(ctx context.Context, nn types.NamespacedName) time.Duration {
+	trg := &aiv1alpha1.Trigger{}
+	if err := r.reader().Get(ctx, nn, trg); err != nil || trg.Status.LastFiredAt == nil {
+		return triggerNakDelay
+	}
+	d := trg.Status.LastFiredAt.Add(time.Duration(trg.Spec.Concurrency.MinIntervalSeconds) * time.Second).Sub(r.now())
+	return max(d, time.Second)
 }
 
 // noTableLabel is the table label of a signal with no table.

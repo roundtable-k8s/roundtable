@@ -167,7 +167,7 @@ func (r *TriggerReconciler) fireKnight(ctx context.Context, f knightFiring) (tri
 	}
 
 	if reason := minIntervalSkip(trg, f.now, f.manual); reason != "" {
-		return f.skip(triggerHandled, "%s", reason)
+		return r.minIntervalHold(ctx, trg, f.now, f.key, reason, f.skip)
 	}
 	// Concurrency: the tasks without a result are the active runs. They
 	// are tracked in status.activeRuns, read uncached with the Trigger.
@@ -235,6 +235,7 @@ func (r *TriggerReconciler) fireKnight(ctx context.Context, f knightFiring) (tri
 	if err := r.recordFiring(ctx, f.nn, firing, func(st *aiv1alpha1.TriggerStatus) {
 		at := metav1.NewTime(f.now)
 		st.LastFiredAt = &at
+		st.PendingKey, st.PendingSince = "", nil
 		metrics.TriggerLastFiredTimestampSeconds.WithLabelValues(trg.Namespace, f.table, trg.Name).Set(float64(f.now.Unix()))
 		if !rec.Done() && !slices.Contains(st.ActiveRuns, rec.TaskID) {
 			st.ActiveRuns = append(st.ActiveRuns, rec.TaskID)

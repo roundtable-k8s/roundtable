@@ -972,6 +972,18 @@ spec:
                 description: observedGeneration is the generation last reconciled.
                 format: int64
                 type: integer
+              pendingKey:
+                description: |-
+                  pendingKey is the dedupe key of the one event held back by
+                  spec.concurrency.minIntervalSeconds: it fires when the interval ends
+                  (trailing edge). Other events skipped inside the interval are
+                  coalesced into it. Cleared when a run starts.
+                type: string
+              pendingSince:
+                description: pendingSince is when the event in pendingKey was first
+                  held back.
+                format: date-time
+                type: string
               recentFirings:
                 description: recentFirings are the latest firings, newest first (at
                   most 10).

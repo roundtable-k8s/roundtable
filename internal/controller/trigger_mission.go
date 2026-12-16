@@ -251,7 +251,7 @@ func (r *TriggerReconciler) fireMission(ctx context.Context, f missionFiring) (t
 		return f.skip(triggerHandled, "%s", f.late)
 	}
 	if reason := minIntervalSkip(trg, f.now, f.manual); reason != "" {
-		return f.skip(triggerHandled, "%s", reason)
+		return r.minIntervalHold(ctx, trg, f.now, f.key, reason, f.skip)
 	}
 
 	missions, err := r.listMissions(ctx, trg)
@@ -318,6 +318,7 @@ func (r *TriggerReconciler) fireMission(ctx context.Context, f missionFiring) (t
 	if err := r.recordFiring(ctx, f.nn, *f.firing, func(st *aiv1alpha1.TriggerStatus) {
 		at := metav1.NewTime(f.now)
 		st.LastFiredAt = &at
+		st.PendingKey, st.PendingSince = "", nil
 		metrics.TriggerLastFiredTimestampSeconds.WithLabelValues(trg.Namespace, f.table, trg.Name).Set(float64(f.now.Unix()))
 		if !slices.Contains(st.ActiveRuns, name) {
 			st.ActiveRuns = append(st.ActiveRuns, name)
