@@ -39,7 +39,7 @@ func TestMissionKnightsOrderAndDedupe(t *testing.T) {
 		Knights:          []aiv1alpha1.MissionKnight{{Name: "b"}, {Name: "a"}},
 		GeneratedKnights: []aiv1alpha1.MissionKnight{{Name: "z", Ephemeral: true}, {Name: "a"}},
 	}}
-	var got []string
+	got := make([]string, 0, 3)
 	for _, mk := range MissionKnights(m) {
 		got = append(got, mk.Name)
 	}
