@@ -972,22 +972,22 @@ func (r *MissionReconciler) transitionToTerminalPhase(ctx context.Context, missi
 	return ctrl.Result{}, nil
 }
 
-// updateKnightStatuses refreshes knight readiness from current Knight CRs.
+// updateKnightStatuses refreshes each mission knight's readiness (spec,
+// generated and ephemeral knights) from its Knight CR, by name.
 func (r *MissionReconciler) updateKnightStatuses(ctx context.Context, mission *aiv1alpha1.Mission) {
-	for i, mk := range mission.Spec.Knights {
-		if mk.Ephemeral {
-			continue
-		}
+	statuses := map[string]aiv1alpha1.MissionKnightStatus{}
+	for _, mk := range missionpkg.MissionKnights(mission) {
+		ks := aiv1alpha1.MissionKnightStatus{Name: mk.Name}
 		knight := &aiv1alpha1.Knight{}
 		if err := r.Get(ctx, types.NamespacedName{
-			Name:      mk.Name,
+			Name:      missionpkg.KnightCRName(mission, mk),
 			Namespace: mission.Namespace,
-		}, knight); err != nil {
-			mission.Status.KnightStatuses[i].Ready = false
-			continue
+		}, knight); err == nil {
+			ks.Ready = knight.Status.Ready
 		}
-		mission.Status.KnightStatuses[i].Ready = knight.Status.Ready
+		statuses[mk.Name] = ks
 	}
+	missionpkg.SetKnightStatuses(mission, statuses)
 }
 
 // SetupWithManager sets up the controller with the Manager.

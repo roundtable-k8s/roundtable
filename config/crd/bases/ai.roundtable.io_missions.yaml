@@ -12495,8 +12495,21 @@ spec:
                     description: completedAt is when planning finished.
                     format: date-time
                     type: string
+                  costUSD:
+                    description: |-
+                      costUSD is the planning task's cost in USD, as reported by the planner
+                      knight. It counts toward the mission's totalCost, costBreakdown and
+                      costBudgetUSD.
+                    type: string
+                  ephemeral:
+                    description: ephemeral is true when the planner knight was created
+                      for this mission.
+                    type: boolean
                   error:
                     description: error contains any planning errors.
+                    type: string
+                  knight:
+                    description: knight is the Knight that ran the planning task.
                     type: string
                   knightsGenerated:
                     description: knightsGenerated is the number of ephemeral knights
@@ -12516,6 +12529,32 @@ spec:
                     description: startedAt is when the planning task was dispatched.
                     format: date-time
                     type: string
+                  tokens:
+                    description: |-
+                      tokens is the planning task's token use. It counts toward the
+                      mission's tokens.
+                    properties:
+                      cacheRead:
+                        description: cacheRead is the number of input tokens read
+                          from the prompt cache.
+                        format: int64
+                        type: integer
+                      cacheWrite:
+                        description: cacheWrite is the number of input tokens written
+                          to the prompt cache.
+                        format: int64
+                        type: integer
+                      input:
+                        description: |-
+                          input is the number of uncached input tokens. Cached input is counted
+                          in cacheRead and cacheWrite, not here.
+                        format: int64
+                        type: integer
+                      output:
+                        description: output is the number of output tokens.
+                        format: int64
+                        type: integer
+                    type: object
                 type: object
               planningTaskID:
                 description: |-
@@ -12556,7 +12595,8 @@ spec:
                 format: date-time
                 type: string
               tokens:
-                description: tokens is the token use of the mission's chains.
+                description: tokens is the token use of the mission's chains and planning
+                  task.
                 properties:
                   cacheRead:
                     description: cacheRead is the number of input tokens read from

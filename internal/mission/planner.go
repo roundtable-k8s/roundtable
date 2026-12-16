@@ -226,6 +226,9 @@ func (p *Planner) ReconcilePlanning(ctx context.Context, mission *aiv1alpha1.Mis
 		return ctrl.Result{RequeueAfter: 2 * time.Second}, nil
 	}
 
+	// The planning task's cost counts toward the mission, whatever its outcome.
+	recordPlanningUsage(pr, plannerKnight, result)
+
 	// Check for task error
 	if taskErr := result.GetError(); taskErr != "" {
 		log.Error(fmt.Errorf("%s", taskErr), "Planner knight returned error")
@@ -1519,4 +1522,32 @@ func TruncateMessage(s string, max int) string {
 		return s
 	}
 	return string(r[:max-3]) + "..."
+}
+
+// recordPlanningUsage stores the planning task's knight, cost and tokens on
+// the planning result. It sets rather than adds, so reading the same result
+// again does not count it twice. Negative values count as zero.
+func recordPlanningUsage(pr *aiv1alpha1.PlanningResult, knight *aiv1alpha1.Knight, res *natspkg.TaskResult) {
+	if pr == nil || res == nil {
+		return
+	}
+	pr.Knight = res.Knight
+	if knight != nil {
+		pr.Knight = knight.Name
+		pr.Ephemeral = knight.Labels[aiv1alpha1.LabelEphemeral] == "true"
+	}
+	pr.CostUSD = ""
+	if res.Cost > 0 {
+		pr.CostUSD = fmt.Sprintf("%.6f", res.Cost)
+	}
+	pr.Tokens = nil
+	if t := res.Tokens; t != nil {
+		tok := aiv1alpha1.TokenTotals{
+			Input: max(t.Input, 0), Output: max(t.Output, 0),
+			CacheRead: max(t.CacheRead, 0), CacheWrite: max(t.CacheWrite, 0),
+		}
+		if !tok.IsZero() {
+			pr.Tokens = &tok
+		}
+	}
 }
