@@ -546,6 +546,15 @@ func (r *PRFeedbackReconciler) pollRepo(ctx context.Context, gh *github.Client, 
 		if f == nil {
 			f = detectFailure(pr, checks, mg, ignoredChecks(cfg))
 		}
+		if f == nil && !mergeUnknown && cfg.ResetAttemptsOnResolvedConflict && rec != nil &&
+			rec.FailureKind == failureKindConflict && rec.FailureHeadSHA != "" && rec.FailureHeadSHA != pr.Head.SHA &&
+			rec.Attempts > 0 && rec.Phase != aiv1alpha1.PRFeedbackQueued {
+			// The conflict round ended and the PR is mergeable on a newer
+			// head: the rebase worked, so the next conflict starts fresh.
+			rec.Attempts = 0
+			rec.Message = "conflict resolved, fix rounds reset"
+			r.touch(rec)
+		}
 		if f == nil && rec != nil && rec.Phase == aiv1alpha1.PRFeedbackQueued {
 			if mergeUnknown && rec.FailureKind == failureKindConflict && rec.FailureHeadSHA == pr.Head.SHA {
 				// The merge state is undetermined: a queued conflict on this

@@ -463,6 +463,77 @@ var _ = Describe("PR feedback watcher", func() {
 		reconcileOnce()
 	}
 
+	// conflictRound runs a conflict fix round for PR 5 on head sha, pushes the
+	// rebase (head next, mergeable unless stillDirty) and polls once.
+	conflictRound := func(sha, next string, stillDirty bool) {
+		pr := fakePull(5, sha)
+		pr["mergeable_state"] = "dirty"
+		gh.pulls = []map[string]any{pr}
+		now = now.Add(5 * time.Minute)
+		reconcileOnce()
+		c := feedbackChain()
+		c.Status.Phase = aiv1alpha1.ChainPhaseSucceeded
+		c.Status.LastRunTrigger = c.Annotations[aiv1alpha1.AnnotationChainRun]
+		Expect(k8sClient.Status().Update(ctx, c)).To(Succeed())
+		pr = fakePull(5, next)
+		pr["mergeable_state"] = "clean"
+		if stillDirty {
+			pr["mergeable_state"] = "dirty"
+		}
+		gh.pulls = []map[string]any{pr}
+		now = now.Add(5 * time.Minute)
+		reconcileOnce()
+	}
+	setReset := func(v bool) {
+		rt := &aiv1alpha1.RoundTable{}
+		Expect(k8sClient.Get(ctx, rtKey, rt)).To(Succeed())
+		rt.Spec.PRFeedback.ResetAttemptsOnResolvedConflict = v
+		Expect(k8sClient.Update(ctx, rt)).To(Succeed())
+	}
+
+	It("gives a fresh round to a conflict after a clean rebase when resetAttemptsOnResolvedConflict is true", func() {
+		setReset(true)
+		gh.checks["h1"] = []map[string]any{fakeCheck(101, "lint", "success", "2026-11-23T11:00:00Z")}
+		conflictRound("h1", "h2", false)
+		rec := prRecord(5)
+		Expect(rec.Attempts).To(BeZero())
+		Expect(rec.Message).To(ContainSubstring("fix rounds reset"))
+
+		// A later merge makes it conflict again: maxAttempts is 1, yet a round starts.
+		pr := fakePull(5, "h2")
+		pr["mergeable_state"] = "dirty"
+		gh.pulls = []map[string]any{pr}
+		now = now.Add(5 * time.Minute)
+		reconcileOnce()
+		rec = prRecord(5)
+		Expect(rec.Phase).To(Equal(aiv1alpha1.PRFeedbackFixing))
+		Expect(rec.Attempts).To(BeEquivalentTo(1))
+		Expect(gh.labels["5"]).To(BeEmpty())
+	})
+
+	It("escalates a conflict after a clean rebase when resetAttemptsOnResolvedConflict is false", func() {
+		gh.checks["h1"] = []map[string]any{fakeCheck(101, "lint", "success", "2026-11-23T11:00:00Z")}
+		conflictRound("h1", "h2", false)
+		Expect(prRecord(5).Attempts).To(BeEquivalentTo(1))
+
+		pr := fakePull(5, "h2")
+		pr["mergeable_state"] = "dirty"
+		gh.pulls = []map[string]any{pr}
+		now = now.Add(5 * time.Minute)
+		reconcileOnce()
+		Expect(prRecord(5).Phase).To(Equal(aiv1alpha1.PRFeedbackEscalated))
+		Expect(gh.labels["5"]).To(ConsistOf("needs-human"))
+	})
+
+	It("keeps counting a conflict that is still there on the pushed head when resetAttemptsOnResolvedConflict is true", func() {
+		setReset(true)
+		conflictRound("h1", "h2", true)
+		rec := prRecord(5)
+		Expect(rec.Phase).To(Equal(aiv1alpha1.PRFeedbackEscalated))
+		Expect(rec.Attempts).To(BeEquivalentTo(1))
+		Expect(gh.labels["5"]).To(ConsistOf("needs-human"))
+	})
+
 	It("keeps a queued conflict when the merge state is unknown for one poll", func() {
 		trigger := busyWithPR5()
 		pollPR6("dirty")
