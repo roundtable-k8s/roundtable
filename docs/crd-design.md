@@ -124,6 +124,23 @@ Every Pending/Running step becomes `Failed` with `error: "cancelled: <reason>"`,
 5. **CleaningUp** — Delete ephemeral Knights, remove mission NATS consumers, clean up ConfigMaps.
 6. **TTL Expiry** — After TTL, delete the Mission CR itself (if `cleanupPolicy=Delete`).
 
+**Status and cost (#1245):**
+- `status.knightStatuses` has one entry per mission knight in a stable order:
+  `spec.knights`, then the planner's `spec.generatedKnights`. Entries are
+  written by name, so each keeps its own `ready` across reconciles. An
+  ephemeral knight's readiness is read from its Knight CR
+  (`{mission}-{name}`) and the entry has `ephemeral: true`.
+- `tasksCompleted` is the knight's number of succeeded steps in the
+  mission's chains (a step run by `{mission}-{name}` counts for `{name}`).
+- `status.costBreakdown` has one line per mission knight in the same order
+  (generated ephemeral knights with `ephemeral: true`, their chain cost
+  counted under their mission name), then one line per other knight that ran
+  a chain step (a fallback) or the plan, by name.
+- The planning task's cost and tokens are recorded in
+  `status.planningResult` (`knight`, `ephemeral`, `costUSD`, `tokens`) and
+  count toward `status.totalCost`, `status.tokens`, the planner's
+  `costBreakdown` line and the `spec.costBudgetUSD` check.
+
 **NATS Subjects:**
 - Mission briefing: `mission-{name}.briefing`
 - Mission tasks: `mission-{name}.tasks.{domain}.{knight}`

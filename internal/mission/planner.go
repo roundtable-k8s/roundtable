@@ -1532,6 +1532,7 @@ func recordPlanningUsage(pr *aiv1alpha1.PlanningResult, knight *aiv1alpha1.Knigh
 		return
 	}
 	pr.Knight = res.Knight
+	pr.Ephemeral = false
 	if knight != nil {
 		pr.Knight = knight.Name
 		pr.Ephemeral = knight.Labels[aiv1alpha1.LabelEphemeral] == "true"
