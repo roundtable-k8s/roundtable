@@ -291,7 +291,7 @@ type MissionStatus struct {
 	// +optional
 	TotalCost string `json:"totalCost,omitempty"`
 
-	// tokens is the token use of the mission's chains.
+	// tokens is the token use of the mission's chains and planning task.
 	// +optional
 	Tokens *TokenTotals `json:"tokens,omitempty"`
 
@@ -561,6 +561,25 @@ type PlanningResult struct {
 	// skillsGenerated is the number of new skills the planner created.
 	// +optional
 	SkillsGenerated int32 `json:"skillsGenerated,omitempty"`
+
+	// knight is the Knight that ran the planning task.
+	// +optional
+	Knight string `json:"knight,omitempty"`
+
+	// ephemeral is true when the planner knight was created for this mission.
+	// +optional
+	Ephemeral bool `json:"ephemeral,omitempty"`
+
+	// costUSD is the planning task's cost in USD, as reported by the planner
+	// knight. It counts toward the mission's totalCost, costBreakdown and
+	// costBudgetUSD.
+	// +optional
+	CostUSD string `json:"costUSD,omitempty"`
+
+	// tokens is the planning task's token use. It counts toward the
+	// mission's tokens.
+	// +optional
+	Tokens *TokenTotals `json:"tokens,omitempty"`
 
 	// error contains any planning errors.
 	// +optional

@@ -58,8 +58,7 @@ func (a *KnightAssembler) ReconcileAssembling(ctx context.Context, mission *aiv1
 	// When roundTableRef is set, provisioning is skipped, but ephemeral knights
 	// still need a mission-scoped SA for their pods.
 	hasEphemeral := false
-	allKnightsForSA := append(mission.Spec.Knights, mission.Spec.GeneratedKnights...)
-	for _, mk := range allKnightsForSA {
+	for _, mk := range MissionKnights(mission) {
 		if mk.Ephemeral {
 			hasEphemeral = true
 			break
@@ -94,20 +93,16 @@ func (a *KnightAssembler) ReconcileAssembling(ctx context.Context, mission *aiv1
 		return rt, nil
 	}
 
-	// Track assembly progress
+	// Track assembly progress, by mission knight name.
 	knightStatuses := make(map[string]aiv1alpha1.MissionKnightStatus)
-	for _, existing := range mission.Status.KnightStatuses {
-		knightStatuses[existing.Name] = existing
-	}
 
 	allReady := true
 	var notReadyKnights []string
 	anySuspended := false
 
-	// Bug #1 Fix: Merge GeneratedKnights into the knight list being iterated.
-	// The planner writes recruited knights to mission.Spec.GeneratedKnights,
-	// but the assembler was only iterating mission.Spec.Knights.
-	allKnights := append(mission.Spec.Knights, mission.Spec.GeneratedKnights...)
+	// The planner writes recruited knights to mission.Spec.GeneratedKnights:
+	// iterate spec knights, then generated ones.
+	allKnights := MissionKnights(mission)
 
 	// Process each knight in spec (including generated knights)
 	for _, mk := range allKnights {
@@ -206,11 +201,8 @@ func (a *KnightAssembler) ReconcileAssembling(ctx context.Context, mission *aiv1
 		}
 	}
 
-	// Update mission status with knight statuses
-	mission.Status.KnightStatuses = make([]aiv1alpha1.MissionKnightStatus, 0, len(knightStatuses))
-	for _, ks := range knightStatuses {
-		mission.Status.KnightStatuses = append(mission.Status.KnightStatuses, ks)
-	}
+	// Update mission status with knight statuses, in a stable order.
+	SetKnightStatuses(mission, knightStatuses)
 
 	// Note: Caller should update status
 
