@@ -1780,6 +1780,10 @@ func (in *MissionStatus) DeepCopyInto(out *MissionStatus) {
 		in, out := &in.StartedAt, &out.StartedAt
 		*out = (*in).DeepCopy()
 	}
+	if in.AssemblyStartedAt != nil {
+		in, out := &in.AssemblyStartedAt, &out.AssemblyStartedAt
+		*out = (*in).DeepCopy()
+	}
 	if in.CompletedAt != nil {
 		in, out := &in.CompletedAt, &out.CompletedAt
 		*out = (*in).DeepCopy()

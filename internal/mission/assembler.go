@@ -47,6 +47,13 @@ const minAssemblyTimeout = 3 * time.Minute
 func (a *KnightAssembler) ReconcileAssembling(ctx context.Context, mission *aiv1alpha1.Mission) (ctrl.Result, error) {
 	log := logf.FromContext(ctx)
 
+	// The assembly window starts when the mission enters Assembling, not at
+	// admission (status.startedAt), so planning time does not eat into it.
+	if mission.Status.AssemblyStartedAt == nil {
+		now := metav1.Now()
+		mission.Status.AssemblyStartedAt = &now
+	}
+
 	// Ensure mission ServiceAccount exists for ephemeral knights.
 	// When roundTableRef is set, provisioning is skipped, but ephemeral knights
 	// still need a mission-scoped SA for their pods.
@@ -95,6 +102,7 @@ func (a *KnightAssembler) ReconcileAssembling(ctx context.Context, mission *aiv1
 
 	allReady := true
 	var notReadyKnights []string
+	anySuspended := false
 
 	// Bug #1 Fix: Merge GeneratedKnights into the knight list being iterated.
 	// The planner writes recruited knights to mission.Spec.GeneratedKnights,
@@ -124,7 +132,17 @@ func (a *KnightAssembler) ReconcileAssembling(ctx context.Context, mission *aiv1
 				return ctrl.Result{}, fmt.Errorf("failed to get recruited knight %q: %w", mk.Name, err)
 			}
 
-			if existingKnight.Status.Phase != aiv1alpha1.KnightPhaseReady || !existingKnight.Status.Ready {
+			// A knight scaled to zero by suspendPolicy auto wakes when its
+			// first task is queued, which only happens after assembly, so
+			// it counts as available. A knight suspended by hand does not
+			// wake and blocks assembly.
+			switch {
+			case existingKnight.Spec.Suspend:
+				allReady = false
+				anySuspended = true
+				notReadyKnights = append(notReadyKnights, fmt.Sprintf("%s (suspended)", mk.Name))
+			case wakesOnTask(existingKnight):
+			case existingKnight.Status.Phase != aiv1alpha1.KnightPhaseReady || !existingKnight.Status.Ready:
 				allReady = false
 				notReadyKnights = append(notReadyKnights, mk.Name)
 			}
@@ -196,9 +214,10 @@ func (a *KnightAssembler) ReconcileAssembling(ctx context.Context, mission *aiv1
 
 	// Note: Caller should update status
 
-	// Check assembly timeout (Timeout/3, floored at minAssemblyTimeout)
+	// Check assembly timeout (Timeout/3, floored at minAssemblyTimeout),
+	// measured from the start of the Assembling phase.
 	assemblyTimeout := max(time.Duration(mission.Spec.TimeoutSeconds/3)*time.Second, minAssemblyTimeout)
-	if mission.Status.StartedAt != nil && time.Since(mission.Status.StartedAt.Time) > assemblyTimeout {
+	if time.Since(mission.Status.AssemblyStartedAt.Time) > assemblyTimeout {
 		log.Info("Assembly timeout exceeded",
 			"timeout", assemblyTimeout,
 			"notReady", notReadyKnights)
@@ -237,7 +256,20 @@ func (a *KnightAssembler) ReconcileAssembling(ctx context.Context, mission *aiv1
 		return ctrl.Result{RequeueAfter: 1 * time.Second}, nil
 	}
 
-	// Not all ready yet, requeue to check again
+	// Not all ready yet: say which knights are holding assembly up.
+	reason := "KnightsNotReady"
+	if anySuspended {
+		reason = "KnightSuspended"
+	}
+	meta.SetStatusCondition(&mission.Status.Conditions, metav1.Condition{
+		Type:               "KnightsReady",
+		Status:             metav1.ConditionFalse,
+		Reason:             reason,
+		Message:            fmt.Sprintf("Waiting for knights: %v", notReadyKnights),
+		ObservedGeneration: mission.Generation,
+	})
+
+	// Requeue to check again
 	log.Info("Waiting for knights to become ready",
 		"total", totalKnights,
 		"notReady", len(notReadyKnights))

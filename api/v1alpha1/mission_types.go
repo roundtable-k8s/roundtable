@@ -269,6 +269,12 @@ type MissionStatus struct {
 	// +optional
 	StartedAt *metav1.Time `json:"startedAt,omitempty"`
 
+	// assemblyStartedAt is when the mission entered the Assembling phase. The
+	// assembly timeout is measured from it, so time spent planning does not
+	// count against the assembly window.
+	// +optional
+	AssemblyStartedAt *metav1.Time `json:"assemblyStartedAt,omitempty"`
+
 	// completedAt is when the mission finished.
 	// +optional
 	CompletedAt *metav1.Time `json:"completedAt,omitempty"`
