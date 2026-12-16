@@ -59,6 +59,7 @@ var _ = Describe("Mission recruiting a knight scaled to zero", func() {
 			Spec: aiv1alpha1.KnightSpec{
 				Domain: "general",
 				Model:  "claude-sonnet-4",
+				Skills: []string{"general"},
 				NATS: aiv1alpha1.KnightNATS{
 					URL:           "nats://nats.test:4222",
 					Subjects:      []string{"test.tasks.general.>"},
