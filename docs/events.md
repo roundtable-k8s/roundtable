@@ -19,6 +19,7 @@ A cause marked "inferred" is not stated by the code; it is the likely reason.
 | Reason | Emitted by | When it fires | Look at next |
 | --- | --- | --- | --- |
 | `ReconcileFailed` | Knight controller | A reconcile step returned an error; the knight goes Degraded. The message has the error | `kubectl describe knight <name>`, then the operator log |
+| `PodNotStarting` | Knight controller | A `runtime: deployment` knight is `Provisioning` and its pod cannot start (missing Secret, image pull error, unschedulable, crash loop). The message names the pod and cause; emitted once per change of cause | `kubectl describe knight <name>`, `kubectl describe pod` |
 | `RuntimeClassNotFound` | Knight controller | The RuntimeClass named in `spec.runtimeClassName` does not exist; the knight is parked | `kubectl get runtimeclass`; [runtime isolation](runtime-isolation.md) |
 | `SandboxUnavailable` | Knight controller | `runtime: sandbox` is requested but the Sandbox CRD is not served; the knight is parked | Install the agent-sandbox CRDs, or use `runtime: deployment` |
 | `MaxDeliverIgnored` | Knight controller | `spec.nats.maxDeliver` is above 1; it is deprecated and ignored (once per generation) | Remove the field; see the `DeprecatedFieldsUsed` condition |

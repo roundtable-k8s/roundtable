@@ -1314,11 +1314,21 @@ func (r *KnightReconciler) updateStatus(ctx context.Context, knight *aiv1alpha1.
 	} else {
 		knight.Status.Phase = aiv1alpha1.KnightPhaseProvisioning
 		knight.Status.Ready = false
+		msg := "Knight deployment is being provisioned"
+		if deployFound {
+			if cause := r.podStartBlocker(ctx, deploy); cause != "" {
+				msg += ": " + cause
+				prev := meta.FindStatusCondition(knight.Status.Conditions, aiv1alpha1.ConditionKnightAvailable)
+				if prev == nil || prev.Message != msg {
+					r.Recorder.Event(knight, corev1.EventTypeWarning, "PodNotStarting", cause)
+				}
+			}
+		}
 		meta.SetStatusCondition(&knight.Status.Conditions, metav1.Condition{
 			Type:               aiv1alpha1.ConditionKnightAvailable,
 			Status:             metav1.ConditionFalse,
 			Reason:             aiv1alpha1.ReasonKnightProvisioning,
-			Message:            "Knight deployment is being provisioned",
+			Message:            msg,
 			ObservedGeneration: knight.Generation,
 		})
 	}
