@@ -1815,6 +1815,41 @@ var _ = Describe("Trigger controller", func() {
 			Expect(sent[1].TaskID).NotTo(Equal(sent[0].TaskID))
 		})
 
+		It("fires one held event when minIntervalSeconds ends (trailing edge)", func() {
+			got := tasks()
+			subject := prefix + ".events.trail"
+			natsTrigger("kt-trail", subject, func(s *aiv1alpha1.TriggerSpec) {
+				s.Target = knightTarget(`Tend the table ({{ .Event.Subject }})`)
+				s.Input = ""
+				s.Concurrency.Policy = aiv1alpha1.TriggerConcurrencyForbid
+				s.Concurrency.MinIntervalSeconds = 3
+			})
+			Expect(consumerExists(getTrigger("kt-trail").Status.Consumer)).To(BeTrue())
+			start := clock
+
+			publish(subject, "trail-0", `{"n":0}`)
+			var sent []natspkg.TaskPayload
+			Eventually(func() int { sent = got(); return len(sent) }, "10s").Should(Equal(1))
+			Eventually(func() []aiv1alpha1.TriggerFiring { return getTrigger("kt-trail").Status.RecentFirings }, "10s").Should(HaveLen(1))
+			publishResult(sent[0].TaskID, `{"taskId":"`+sent[0].TaskID+`","output":"done"}`)
+
+			// A burst inside the interval: one event is held, the rest coalesce.
+			clock = start.Add(time.Second)
+			for i := 1; i <= 5; i++ {
+				publish(subject, fmt.Sprintf("trail-%d", i), fmt.Sprintf(`{"n":%d}`, i))
+			}
+			Eventually(func() int { return len(getTrigger("kt-trail").Status.RecentFirings) }, "10s").Should(BeNumerically(">=", 6))
+			Expect(getTrigger("kt-trail").Status.PendingKey).NotTo(BeEmpty())
+			Expect(got()).To(HaveLen(1))
+
+			// The interval ends: the held event fires, once.
+			clock = start.Add(4 * time.Second)
+			Eventually(func() int { sent = got(); return len(sent) }, "15s").Should(Equal(2))
+			Consistently(func() int { return len(got()) }, "1s").Should(Equal(2))
+			Expect(getTrigger("kt-trail").Status.PendingKey).To(BeEmpty())
+			Expect(firings("kt-trail", "nats", "started")).To(Equal(2.0))
+		})
+
 		It("keeps the other tasks' outcomes when one task lookup fails", func() {
 			got := tasks()
 			t := scheduleKnightTrigger("kt-lookup", nil)

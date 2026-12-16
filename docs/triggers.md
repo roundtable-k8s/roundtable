@@ -770,8 +770,11 @@ that started a run (`status.lastFiredAt`) is skipped and recorded in
 `status.recentFirings` with
 `skipReason: "concurrency minIntervalSeconds 900: last fired at <time>, next firing from <time>"`.
 It works for every target and policy, and together with `Forbid` a burst of
-events becomes one run. A skipped event is acknowledged, not queued for later,
-so write the task to look at the whole state, not only the event that woke it.
+events becomes one run. The first event skipped this way is held (its key is
+in `status.pendingKey`) and fires once when the interval ends (trailing edge);
+the other events of the burst are coalesced into it and acknowledged. A burst
+is therefore at most two runs, and no event waits longer than the interval.
+Write the task to look at the whole state, not only the event that woke it.
 The first event after an idle period fires at once. Run-now is exempt.
 
 [`examples/trigger-orchestrator-events.yaml`](../examples/trigger-orchestrator-events.yaml)
@@ -902,7 +905,7 @@ and the `Suspended` condition's message names it too.
 | `dedupeKey` | Go template whose result identifies the event. Defaults: see the table above. |
 | `concurrency.policy` | `Allow` (default), `Forbid` or `Replace`. |
 | `concurrency.maxActive` | Under `Allow`, the most active runs; a firing at the cap is skipped. 0 means no cap. |
-| `concurrency.minIntervalSeconds` | The least time between firings that start a run, from `status.lastFiredAt`; a firing inside it is skipped. Applies under every policy; run-now is exempt. 0 (default) means no minimum (see [Coalescing a burst of events](#coalescing-a-burst-of-events)). |
+| `concurrency.minIntervalSeconds` | The least time between firings that start a run, from `status.lastFiredAt`; a firing inside it is skipped, and one held firing starts a run when it ends. Applies under every policy; run-now is exempt. 0 (default) means no minimum (see [Coalescing a burst of events](#coalescing-a-burst-of-events)). |
 | `suspend` | Stop firing (the `ai.roundtable.io/suspended` annotation does the same, see [above](#suspend-and-run-now-without-editing-the-spec)). The consumer is deleted, so events published while suspended don't fire on resume (the gateway still accepts and stores them; a github source stops polling and picks up matching items again on resume; a schedule source's CronJob is suspended). |
 | `roundTableRef` | The RoundTable whose events stream the source is read from (and whose GitHub token a github source uses). Required for `nats`, `webhook` and `github`; a `schedule` source without it uses its target's table. |
 | `ttlSecondsAfterFinished` | Delete a finished run this long after it completed (default 86400; 0 keeps runs). |

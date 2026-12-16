@@ -2882,6 +2882,10 @@ func (in *TriggerStatus) DeepCopyInto(out *TriggerStatus) {
 		in, out := &in.LastFiredAt, &out.LastFiredAt
 		*out = (*in).DeepCopy()
 	}
+	if in.PendingSince != nil {
+		in, out := &in.PendingSince, &out.PendingSince
+		*out = (*in).DeepCopy()
+	}
 	if in.LastScheduledAt != nil {
 		in, out := &in.LastScheduledAt, &out.LastScheduledAt
 		*out = (*in).DeepCopy()
