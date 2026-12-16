@@ -100,6 +100,41 @@ func TestCheckConnected(t *testing.T) {
 	}
 }
 
+func TestSearchFindsTrace(t *testing.T) {
+	const full = "0a22060146e5c8b890794e794045a909"
+	cases := []struct {
+		name    string
+		body    string
+		traceID string
+		want    bool
+	}{
+		{"one leading zero, Tempo drops it", `{"traces":[{"traceID":"a22060146e5c8b890794e794045a909"}]}`, full, true},
+		{"several leading zeros", `{"traces":[{"traceID":"ff"}]}`, "000000000000000000000000000000ff", true},
+		{"no leading zero", `{"traces":[{"traceID":"0102030405060708090a0b0c0d0e0f10"}]}`,
+			"0102030405060708090a0b0c0d0e0f10", true},
+		{"upper-case ID from the run", `{"traces":[{"traceID":"a22060146e5c8b890794e794045a909"}]}`,
+			"0A22060146E5C8B890794E794045A909", true},
+		{"other trace", `{"traces":[{"traceID":"a22060146e5c8b890794e794045a908"}]}`, full, false},
+		{"same suffix, different ID", `{"traces":[{"traceID":"1a22060146e5c8b890794e794045a909"}]}`, full, false},
+		{"empty result", `{"traces":[]}`, full, false},
+		{"no traces key", `{"metrics":{}}`, full, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := SearchFindsTrace(tc.body, tc.traceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Fatalf("SearchFindsTrace = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	if _, err := SearchFindsTrace("not json", full); err == nil {
+		t.Fatal("want an error for a body that is not JSON")
+	}
+}
+
 func TestParseTempoTrace(t *testing.T) {
 	body := `{"trace":{"resourceSpans":[{"resource":{"attributes":` +
 		`[{"key":"roundtable.table","value":{"stringValue":"t"}}]},` +

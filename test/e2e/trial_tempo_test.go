@@ -135,7 +135,9 @@ var _ = Describe("Trial: Grafana Tempo", Ordered, Label(tierTrial), func() {
 		Eventually(func(g Gomega) {
 			out, err := tempoGet("/api/search?limit=20&q=" + url.QueryEscape(query))
 			g.Expect(err).NotTo(HaveOccurred())
-			g.Expect(out).To(ContainSubstring(traceID), "TraceQL %s", query)
+			found, err := utils.SearchFindsTrace(out, traceID)
+			g.Expect(err).NotTo(HaveOccurred())
+			g.Expect(found).To(BeTrue(), "TraceQL %s", query)
 		}, 3*time.Minute, 3*time.Second).Should(Succeed())
 
 		By("(c) content attributes are readable, the fake credential is not returned")
