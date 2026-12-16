@@ -49,6 +49,18 @@ type PRRef struct {
 	Action string `json:"action,omitempty"`
 }
 
+// Artifact is something a task produced that is not a pull request: a report,
+// a workspace file, a ticket (contract.TaskResultArtifactsElem). At least one
+// of URL or Path is set. Reported from the knight's final fenced `artifacts`
+// block; nothing in the operator reads it yet.
+type Artifact struct {
+	Name      string `json:"name"`
+	Kind      string `json:"kind,omitempty"`
+	URL       string `json:"url,omitempty"`
+	Path      string `json:"path,omitempty"`
+	MediaType string `json:"mediaType,omitempty"`
+}
+
 // Structured is the machine-readable part of a task result.
 type Structured struct {
 	PRs     []PRRef `json:"prs,omitempty"`
