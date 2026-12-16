@@ -145,6 +145,19 @@ operator reads from TABLE_PLANNER_DEFAULTS.
 {{- end }}
 
 {{/*
+planner.* keys of the old install-wide planner Knight, removed in #1238. A
+leftover one is ignored and named in NOTES.txt; it never fails the render.
+*/}}
+{{- define "roundtable-operator.removedPlannerKeys" -}}
+{{- $p := .Values.planner | default dict -}}
+{{- $set := list -}}
+{{- range (list "enabled" "domain" "natsPrefix" "envFrom" "github" "runtimeClassName" "nodeSelector" "affinity" "tolerations" "topologySpreadConstraints" "priorityClassName") }}
+{{- if hasKey $p . }}{{ $set = append $set (printf "planner.%s" .) }}{{ end -}}
+{{- end -}}
+{{- join ", " $set -}}
+{{- end }}
+
+{{/*
 Pod-spec scheduling fields shared by every component: nodeSelector,
 affinity, tolerations, topologySpreadConstraints, priorityClassName and
 imagePullSecrets. The component's own nodeSelector/affinity/tolerations/

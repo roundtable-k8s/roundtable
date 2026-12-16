@@ -36,8 +36,7 @@ type Planner struct {
 	// TracerProvider makes the plan span; nil uses the global one.
 	TracerProvider trace.TracerProvider
 
-	// Recorder records the deprecated role-label planner fallback; nil
-	// records nothing.
+	// Recorder records the planning failure event; nil records nothing.
 	Recorder record.EventRecorder
 }
 
@@ -81,9 +80,8 @@ func (p *Planner) ReconcilePlanning(ctx context.Context, mission *aiv1alpha1.Mis
 		plannerChanged = true
 	}
 	// A planner that names no knight, template or inline spec (absent, or
-	// options only) uses the table's planner, else the knight labelled
-	// ai.roundtable.io/role=planner. The given options (timeout, limits,
-	// context) are kept.
+	// options only) uses the table's planner. The given options (timeout,
+	// limits, context) are kept.
 	found, wait, err := p.defaultPlannerKnight(ctx, mission)
 	if err != nil {
 		return ctrl.Result{}, err
@@ -349,14 +347,14 @@ func plannerHasSource(planner *aiv1alpha1.MissionPlanner) bool {
 }
 
 // defaultPlannerKnight sets spec.planner.knightRef when the planner names no
-// source, in this order (#566): the planner of the mission's RoundTable, then
-// (deprecated, with a warning event) a knight labelled
-// ai.roundtable.io/role=planner that belongs to no other table. It reports
-// whether it changed the spec, and wait when the table's own planner knight is
-// not created yet. With no planner at all the spec is left as it is and
-// ensurePlannerKnight fails with errNoPlanner.
+// source to the planner of the mission's RoundTable (its knightRef, or the
+// <table>-planner it owns). There is no other fallback (#1238): a mission with
+// no table, or on a table whose planner is disabled, must name its planner. It
+// reports whether it changed the spec, and wait when the table's own planner
+// knight is not created yet. With no planner at all the spec is left as it is
+// and ensurePlannerKnight fails with errNoPlanner.
 func (p *Planner) defaultPlannerKnight(ctx context.Context, mission *aiv1alpha1.Mission) (changed, wait bool, err error) {
-	return defaultPlannerKnight(ctx, p.Client, p.Recorder, mission)
+	return defaultPlannerKnight(ctx, p.Client, true, mission)
 }
 
 // LookupDefaultPlanner resolves the planner knight a meta-Mission in table
@@ -373,23 +371,23 @@ func LookupDefaultPlanner(ctx context.Context, rd client.Reader, namespace, tabl
 	if table != "" {
 		m.Spec.RoundTableRef = &corev1.LocalObjectReference{Name: table}
 	}
-	changed, _, err := defaultPlannerKnight(ctx, rd, nil, m)
+	changed, _, err := defaultPlannerKnight(ctx, rd, false, m)
 	if err != nil || !changed {
 		return "", err
 	}
 	return aiv1alpha1.RefName(m.Spec.Planner.KnightRef), nil
 }
 
-// logLookup logs at Info for the Mission path and at V(1) for a lookup with no
-// recorder (the Trigger path), which runs on every Trigger reconcile.
-func logLookup(log logr.Logger, rec record.EventRecorder, msg string, kv ...any) {
-	if rec == nil {
+// logLookup logs at Info for the Mission path (verbose) and at V(1) for the
+// Trigger path, which runs on every Trigger reconcile.
+func logLookup(log logr.Logger, verbose bool, msg string, kv ...any) {
+	if !verbose {
 		log = log.V(1)
 	}
 	log.Info(msg, kv...)
 }
 
-func defaultPlannerKnight(ctx context.Context, rd client.Reader, rec record.EventRecorder, mission *aiv1alpha1.Mission) (changed, wait bool, err error) {
+func defaultPlannerKnight(ctx context.Context, rd client.Reader, verbose bool, mission *aiv1alpha1.Mission) (changed, wait bool, err error) {
 	if plannerHasSource(mission.Spec.Planner) {
 		return false, false, nil
 	}
@@ -410,7 +408,7 @@ func defaultPlannerKnight(ctx context.Context, rd client.Reader, rec record.Even
 					k := &aiv1alpha1.Knight{}
 					err := rd.Get(ctx, types.NamespacedName{Name: name, Namespace: mission.Namespace}, k)
 					if apierrors.IsNotFound(err) {
-						logLookup(log, rec, "Waiting for the table's planner Knight", "name", name, "table", table)
+						logLookup(log, verbose, "Waiting for the table's planner Knight", "name", name, "table", table)
 						return false, true, nil
 					}
 					if err != nil {
@@ -418,49 +416,19 @@ func defaultPlannerKnight(ctx context.Context, rd client.Reader, rec record.Even
 					}
 				}
 				mission.Spec.Planner.KnightRef = aiv1alpha1.LocalRef(name)
-				logLookup(log, rec, "Using the table's planner Knight", "name", name, "table", table)
+				logLookup(log, verbose, "Using the table's planner Knight", "name", name, "table", table)
 				return true, false, nil
 			}
 		}
 	}
 
-	plannerKnights := &aiv1alpha1.KnightList{}
-	if err := rd.List(ctx, plannerKnights, client.InNamespace(mission.Namespace),
-		client.MatchingLabels{aiv1alpha1.LabelRole: "planner"}); err != nil {
-		return false, false, fmt.Errorf("failed to list planner knights: %w", err)
-	}
-	sort.Slice(plannerKnights.Items, func(i, j int) bool {
-		return plannerKnights.Items[i].Name < plannerKnights.Items[j].Name
-	})
-	for i := range plannerKnights.Items {
-		k := &plannerKnights.Items[i]
-		// Skip another mission's ephemeral planner knight.
-		if k.Labels[aiv1alpha1.LabelEphemeral] == "true" {
-			continue
-		}
-		// Skip another table's planner: a mission is never planned by a
-		// knight of a table it does not run on.
-		if kt := k.Labels[aiv1alpha1.LabelRoundTable]; kt != "" && kt != table {
-			continue
-		}
-		mission.Spec.Planner.KnightRef = aiv1alpha1.LocalRef(k.Name)
-		logLookup(log, rec, "Using role-labelled planner knight", "name", k.Name)
-		if rec != nil {
-			rec.Eventf(mission, corev1.EventTypeWarning, "DeprecatedPlanner",
-				"Planning with knight %s found by its %s=planner label; this is deprecated: "+
-					"give RoundTable %q a planner (spec.planner) or set spec.planner.knightRef",
-				k.Name, aiv1alpha1.LabelRole, table)
-		}
-		return true, false, nil
-	}
 	return false, false, nil
 }
 
 // errNoPlanner is the error for a meta-mission with no planner to use.
 func errNoPlanner(namespace string) error {
 	return fmt.Errorf("no planner knight: set spec.planner.knightRef (or templateName or ephemeralSpec), "+
-		"enable the RoundTable's spec.planner, "+
-		"or label a Knight in namespace %q with %s=planner", namespace, aiv1alpha1.LabelRole)
+		"or run the mission on a RoundTable in namespace %q whose spec.planner is enabled", namespace)
 }
 
 // ensurePlannerKnight creates or retrieves the planner knight.

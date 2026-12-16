@@ -1,3 +1,6 @@
+{{- if hasKey (.Values.planner | default dict) "arsenal" }}
+{{- fail "planner.arsenal is no longer supported and would be ignored: rename it to planner.arsenals" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:

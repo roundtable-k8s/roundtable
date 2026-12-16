@@ -52,7 +52,7 @@ func newMissionEnv(t *testing.T, opts Options, enabled bool, extra ...client.Obj
 	scheme := runtime.NewScheme()
 	_ = aiv1alpha1.AddToScheme(scheme)
 	planner := knight("planner", "planning", "", false)
-	planner.Labels[plannerRoleLabel] = "planner"
+	planner.Labels[aiv1alpha1.LabelRole] = "planner"
 	objs := append([]client.Object{
 		&aiv1alpha1.RoundTable{ObjectMeta: metav1.ObjectMeta{Name: "dev", Namespace: testNS}},
 		knight("operator", "claude", "", false),
@@ -276,43 +276,28 @@ func disableTablePlanner(t *testing.T, e *missionEnv) {
 	}
 }
 
-// TestStartMissionRoleLabelledPlanner: with the table's planner disabled,
-// planner {} falls back to the knight labelled role=planner, skipping
-// another table's planner.
-func TestStartMissionRoleLabelledPlanner(t *testing.T) {
+// TestStartMissionNoDefaultPlanner: with the table's planner disabled,
+// planner {} is rejected even though knights labelled role=planner exist; the
+// role-label fallback is gone (#1238).
+func TestStartMissionNoDefaultPlanner(t *testing.T) {
 	t.Parallel()
 	other := knight("a-other-planner", "planning", "", false)
-	other.Labels[plannerRoleLabel] = "planner"
-	other.Labels[aiv1alpha1.LabelRoundTable] = "other"
+	other.Labels[aiv1alpha1.LabelRole] = "planner"
 	e := newMissionEnv(t, Options{}, true, other)
 	disableTablePlanner(t, e)
 
 	body := validMission()
 	body["planner"] = map[string]any{}
 	resp, out := e.do(t, http.MethodPost, "/v1/missions", testToken, body)
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("status %d: %v", resp.StatusCode, out)
-	}
-	if m := e.mission(t, out["name"].(string)); aiv1alpha1.RefName(m.Spec.Planner.KnightRef) != "planner" {
-		t.Errorf("planner: %+v", m.Spec.Planner)
-	}
-}
-
-func TestStartMissionNoDefaultPlanner(t *testing.T) {
-	t.Parallel()
-	e := newMissionEnv(t, Options{}, true)
-	disableTablePlanner(t, e)
-	p := &aiv1alpha1.Knight{}
-	_ = e.k8s.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "planner"}, p)
-	delete(p.Labels, plannerRoleLabel)
-	if err := e.k8s.Update(context.Background(), p); err != nil {
-		t.Fatal(err)
-	}
-	body := validMission()
-	body["planner"] = map[string]any{}
-	resp, out := e.do(t, http.MethodPost, "/v1/missions", testToken, body)
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(out["error"].(string), "planner.knight") {
 		t.Fatalf("status %d: %v", resp.StatusCode, out)
+	}
+	var list aiv1alpha1.MissionList
+	if err := e.k8s.List(context.Background(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 0 {
+		t.Errorf("missions created: %d", len(list.Items))
 	}
 }
 

@@ -674,19 +674,18 @@ codingKnightDefaults:
 
 # Planner defaults (#566). Every RoundTable gets its own planner knight,
 # <table>-planner, owned by the table, on the table's NATS prefix and streams
-# (<prefix>.tasks.planner.>), with its credentials and spec.defaults, scaled to
-# zero when idle. RoundTable spec.planner configures or disables it. model,
-# skills, arsenals, prompt, concurrency and taskTimeoutSeconds below are the
-# install-wide defaults table planners inherit (a table's spec.planner, then
-# its spec.defaults.model / arsenals, win over model and arsenals).
+# (<prefix>.tasks.planner.>), with its credentials, scheduling and
+# spec.defaults, scaled to zero when idle. RoundTable spec.planner configures
+# or disables it. The keys below are only the install-wide defaults table
+# planners inherit (a table's spec.planner, then its spec.defaults.model /
+# arsenals, win over model and arsenals).
 #
-# enabled renders the old install-wide planner Knight
-# <release>-roundtable-operator-planner (no table, fleet-a names). Off since
-# #566; a mission on a table whose planner is disabled can still fall back to
-# it (deprecated, with a warning event). Upgrade note: docs/helm-values.md.
+# The old install-wide planner Knight and its keys (enabled, domain,
+# natsPrefix, envFrom, github, runtimeClassName and the scheduling fields) were
+# removed in #1238; a leftover one is ignored with a warning. A mission with no
+# table, or on a table whose planner is disabled, must name its planner.
+# Upgrade note: docs/helm-values.md.
 planner:
-  enabled: false
-  domain: operator
   model: claude-sonnet-4-20250514
   skills:
     - operator
@@ -695,24 +694,9 @@ planner:
   # configMapRef), as in Knight spec.prompt. Empty = the runtime's own.
   prompt: {}
   concurrency: 1
-  # NATS subject prefix of the install-wide planner; envFrom is passed to its container.
-  natsPrefix: fleet-a
-  envFrom: []
   taskTimeoutSeconds: 600
-  # runtimeClassName, the scheduling fields and github apply to the
-  # install-wide planner only; table planners take them from their RoundTable.
-  # RuntimeClass for the planner pod. Empty = the operator default
-  # (isolation.runtimeClassName).
-  runtimeClassName: ""
-  # Pod scheduling for the planner knight, passed verbatim to the Knight spec
-  # (empty = unset).
-  nodeSelector: {}
-  affinity: {}
-  tolerations: []
-  topologySpreadConstraints: []
-  priorityClassName: ""
   # Ordered skill sources merged into /skills (first = base, later entries
-  # override per skill). One git-sync-<name> sidecar per git entry. Also the
+  # override per skill). One git-sync-<name> sidecar per git entry. The
   # default arsenals of table planners.
   arsenals:
     - name: platform
@@ -721,17 +705,6 @@ planner:
       periodSeconds: 300
   #   - name: personal
   #     repo: https://github.com/<you>/<your-skills>.git
-  # GitHub token Secret mounted read-only at
-  # /var/run/secrets/roundtable/github/token (GITHUB_TOKEN_FILE). The kubelet
-  # refreshes the file when the Secret rotates, so short-lived GitHub App
-  # installation tokens keep working; the knight image's git credential
-  # helper and gh shim read it on every call. The install-wide planner is not
-  # part of a RoundTable, so it does not inherit spec.github from one; set it
-  # here. Table planners use their table's spec.github instead.
-  github: {}
-  #   tokenSecretRef:
-  #     name: roundtable-github-token
-  #     key: token
 
 # PR pipeline Chain (#225): plan → implement → review → bounded fix loop →
 # merge (gh pr merge --auto) or escalate (label needs-human). Run it for an

@@ -60,5 +60,12 @@ than debug. Add a logs exporter (telemetry.collector.pipelines.logs); see
 docs/observability.md and examples/observability/victoria/.
 {{- end }}
 {{- end }}
+{{- with include "roundtable-operator.removedPlannerKeys" . }}
+
+WARNING: these values are set but no longer used and are ignored: {{ . }}.
+The install-wide planner Knight was removed (#1238); every RoundTable has its
+own planner. Remove them from your values. See "Upgrading: install-wide planner
+removed" in docs/helm-values.md.
+{{- end }}
 
 Docs: docs/getting-started.md, docs/troubleshooting.md, docs/install.md.
