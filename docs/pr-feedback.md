@@ -53,6 +53,7 @@ spec:
     # authors: ["dunce-bot[bot]"]
     # chainRef: {name: pr-pipeline-feedback}
     # maxAttempts: 3
+    # resetAttemptsOnResolvedConflict: false  # true: a rebase that worked gives the next conflict fresh rounds
     # pollIntervalSeconds: 300
     # escalationLabel: needs-human
     # flakeLabel: flaky-test
@@ -184,6 +185,13 @@ queue decision rests on the git diff.
   `maxAttempts` rounds labels the PR `escalationLabel` and comments the
   failure; from then on the PR is skipped. Removing the label resets the
   rounds.
+- **Resolved conflicts.** With `resetAttemptsOnResolvedConflict: true` (default
+  false, builtin engine only), a PR whose conflict round ended and that is
+  mergeable on a newer head gets its rounds set back to 0, so a rebase that
+  worked does not count against `maxAttempts` when a later merge makes the PR
+  conflict again. A round that leaves the PR conflicting still counts, and CI
+  failure rounds are never reset. The trigger engine keeps its count in the
+  github source (`maxRunsPerItem`) and does not reset it.
 - **Policy checks.** Checks named in `ignoreChecks` (default `[merge-guard]`) are
   never a failure: no fix round, no flake issue. merge-guard passes or fails with
   the PR's hold and ship-it state, not with the code, so it can go green then red

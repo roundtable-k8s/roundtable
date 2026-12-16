@@ -677,6 +677,18 @@ type PRFeedbackSpec struct {
 	// +optional
 	MaxAttempts int32 `json:"maxAttempts,omitempty"`
 
+	// resetAttemptsOnResolvedConflict, when true, sets the fix rounds of a
+	// pull request back to 0 once a conflict round has ended and the pull
+	// request is observed mergeable on a head newer than the conflicting
+	// one, so a rebase that worked does not use up maxAttempts when a later
+	// merge makes the pull request conflict again. A round that leaves the
+	// pull request conflicting still counts, and CI-failure rounds are never
+	// reset. Only the builtin engine honours it: with engine trigger the
+	// count is kept by the Trigger's github source (maxRunsPerItem) and is
+	// not reset. Defaults to false.
+	// +optional
+	ResetAttemptsOnResolvedConflict bool `json:"resetAttemptsOnResolvedConflict,omitempty"`
+
 	// pollIntervalSeconds is how often GitHub is polled.
 	// +kubebuilder:default=300
 	// +kubebuilder:validation:Minimum=60
