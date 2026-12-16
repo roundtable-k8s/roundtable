@@ -78,7 +78,7 @@ var _ = Describe("Trigger controller", func() {
 		cli   natspkg.Client
 		js    jetstream.JetStream
 		r     *TriggerReconciler
-		clock time.Time
+		clock testClock
 	)
 
 	runsOf := func(trigger string) []aiv1alpha1.Chain {
@@ -191,14 +191,14 @@ var _ = Describe("Trigger controller", func() {
 		js, err = jetstream.New(nc)
 		Expect(err).NotTo(HaveOccurred())
 
-		clock = time.Now()
+		clock.Set(time.Now())
 		provider := natspkg.NewProviderWithClient(cli, logr.Discard())
 		r = &TriggerReconciler{
 			Client:   k8sClient,
 			Scheme:   k8sClient.Scheme(),
 			Recorder: record.NewFakeRecorder(100),
 			NATS:     provider,
-			Now:      func() time.Time { return clock },
+			Now:      clock.Now,
 			Schedule: TriggerScheduleConfig{
 				Image: "operator:test", GatewayURL: "http://gateway.test", Audience: "roundtable-gateway"},
 		}
@@ -506,7 +506,7 @@ var _ = Describe("Trigger controller", func() {
 			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: first}, c)).To(Succeed())
 			c.Status.Phase = aiv1alpha1.ChainPhaseSucceeded
 			c.Status.LastRunTrigger = c.Annotations[aiv1alpha1.AnnotationChainRun]
-			c.Status.CompletedAt = &metav1.Time{Time: clock}
+			c.Status.CompletedAt = &metav1.Time{Time: clock.Now()}
 			Expect(k8sClient.Status().Update(ctx, c)).To(Succeed())
 			publish(prefix+".events.jobs", "j3", `{"service":"c"}`)
 			Eventually(func() int { return len(runsOf("forbid")) }, 10*time.Second, 100*time.Millisecond).Should(Equal(2))
@@ -703,7 +703,7 @@ var _ = Describe("Trigger controller", func() {
 			c := runsOf("ttl")[0]
 			c.Status.Phase = aiv1alpha1.ChainPhaseSucceeded
 			c.Status.LastRunTrigger = c.Annotations[aiv1alpha1.AnnotationChainRun]
-			c.Status.CompletedAt = &metav1.Time{Time: clock}
+			c.Status.CompletedAt = &metav1.Time{Time: clock.Now()}
 			Expect(k8sClient.Status().Update(ctx, &c)).To(Succeed())
 
 			res := reconcileTrigger("ttl")
@@ -711,7 +711,7 @@ var _ = Describe("Trigger controller", func() {
 			Expect(runsOf("ttl")).To(HaveLen(1))
 			Expect(getTrigger("ttl").Status.ActiveRuns).To(BeEmpty())
 
-			clock = clock.Add(61 * time.Second)
+			clock.Set(clock.Now().Add(61 * time.Second))
 			reconcileTrigger("ttl")
 			Eventually(func() int { return len(runsOf("ttl")) }, 5*time.Second, 100*time.Millisecond).Should(BeZero())
 		})
@@ -746,7 +746,7 @@ var _ = Describe("Trigger controller", func() {
 			c.Status.Phase = phase
 			if phase != aiv1alpha1.ChainPhaseRunning {
 				c.Status.LastRunTrigger = name
-				c.Status.CompletedAt = &metav1.Time{Time: clock.Add(-age)}
+				c.Status.CompletedAt = &metav1.Time{Time: clock.Now().Add(-age)}
 			}
 			Expect(k8sClient.Status().Update(ctx, c)).To(Succeed())
 		}
@@ -826,7 +826,7 @@ var _ = Describe("Trigger controller", func() {
 				seedRun(t, rtName, fmt.Sprintf("pg-%d", i), aiv1alpha1.ChainPhaseSucceeded, time.Duration(i+1)*time.Minute)
 			}
 
-			_, _, err := r.collectRuns(ctx, getTrigger("pickup-gen"), clock)
+			_, _, err := r.collectRuns(ctx, getTrigger("pickup-gen"), clock.Now())
 			Expect(err).NotTo(HaveOccurred())
 			Expect(runsOfPickup(rtName)).To(HaveLen(3))
 		})
@@ -857,7 +857,7 @@ var _ = Describe("Trigger controller", func() {
 				s.Concurrency.Policy = aiv1alpha1.TriggerConcurrencyForbid
 			})
 			due := nextFive(t.CreationTimestamp.Time)
-			clock = due.Add(-time.Minute)
+			clock.Set(due.Add(-time.Minute))
 			reconcileTrigger("cron")
 			t = getTrigger("cron")
 
@@ -985,7 +985,7 @@ var _ = Describe("Trigger controller", func() {
 			Expect(meta.IsStatusConditionTrue(getTrigger("health").Status.Conditions, aiv1alpha1.ConditionTriggerScheduleHealthy)).To(BeTrue())
 
 			// The CronJob's last successful time is mirrored.
-			ok := metav1.NewTime(clock.Add(-time.Minute).Truncate(time.Second))
+			ok := metav1.NewTime(clock.Now().Add(-time.Minute).Truncate(time.Second))
 			cj = getCronJob("trigger-health")
 			cj.Status.LastSuccessfulTime = &ok
 			Expect(k8sClient.Status().Update(ctx, cj)).To(Succeed())
@@ -1055,7 +1055,7 @@ var _ = Describe("Trigger controller", func() {
 				s.Concurrency.Policy = aiv1alpha1.TriggerConcurrencyForbid
 			})
 			due := nextFive(t.CreationTimestamp.Time)
-			clock = due.Add(-time.Minute)
+			clock.Set(due.Add(-time.Minute))
 			reconcileTrigger("skipev")
 			fireSchedule("skipev", due, "")
 			Eventually(func() int { return len(runsOf("skipev")) }, 10*time.Second, 100*time.Millisecond).Should(Equal(1))
@@ -1088,9 +1088,9 @@ var _ = Describe("Trigger controller", func() {
 			// Consumed two hours after its slot: recorded as skipped, no run.
 			late := scheduleTrigger("late", deadline(&hour))
 			due := nextFive(late.CreationTimestamp.Time)
-			clock = due.Add(-time.Minute)
+			clock.Set(due.Add(-time.Minute))
 			reconcileTrigger("late")
-			clock = due.Add(2 * time.Hour)
+			clock.Set(due.Add(2 * time.Hour))
 			fireSchedule("late", due, "late")
 			Eventually(func() []aiv1alpha1.TriggerFiring { return getTrigger("late").Status.RecentFirings }, 10*time.Second).Should(HaveLen(1))
 			Expect(getTrigger("late").Status.RecentFirings[0].SkipReason).To(Equal(
@@ -1100,18 +1100,18 @@ var _ = Describe("Trigger controller", func() {
 			// Consumed within the deadline: a run starts.
 			inTime := scheduleTrigger("intime", deadline(&hour))
 			due = nextFive(inTime.CreationTimestamp.Time)
-			clock = due.Add(-time.Minute)
+			clock.Set(due.Add(-time.Minute))
 			reconcileTrigger("intime")
-			clock = due.Add(30 * time.Minute)
+			clock.Set(due.Add(30 * time.Minute))
 			fireSchedule("intime", due, "intime")
 			Eventually(func() int { return len(runsOf("intime")) }, 10*time.Second, 100*time.Millisecond).Should(Equal(1))
 
 			// Without the field the late firing is not skipped.
 			unset := scheduleTrigger("unset", nil)
 			due = nextFive(unset.CreationTimestamp.Time)
-			clock = due.Add(-time.Minute)
+			clock.Set(due.Add(-time.Minute))
 			reconcileTrigger("unset")
-			clock = due.Add(2 * time.Hour)
+			clock.Set(due.Add(2 * time.Hour))
 			fireSchedule("unset", due, "unset")
 			Eventually(func() int { return len(runsOf("unset")) }, 10*time.Second, 100*time.Millisecond).Should(Equal(1))
 		})
@@ -1122,14 +1122,14 @@ var _ = Describe("Trigger controller", func() {
 				spec.Source.Schedule.StartingDeadlineSeconds = &hour
 			})
 			due := nextFive(t.CreationTimestamp.Time)
-			clock = due.Add(-time.Minute)
+			clock.Set(due.Add(-time.Minute))
 			reconcileTrigger("redeliver")
-			clock = due.Add(time.Minute)
+			clock.Set(due.Add(time.Minute))
 			fireSchedule("redeliver", due, "redeliver")
 			Eventually(func() int { return len(runsOf("redeliver")) }, 10*time.Second, 100*time.Millisecond).Should(Equal(1))
 
 			// Redelivered two hours later, past the deadline: the run exists.
-			clock = due.Add(2 * time.Hour)
+			clock.Set(due.Add(2 * time.Hour))
 			fireSchedule("redeliver", due, "redeliver-again")
 			Eventually(func() []aiv1alpha1.TriggerFiring { return getTrigger("redeliver").Status.RecentFirings }, 10*time.Second).Should(HaveLen(2))
 			skipped := getTrigger("redeliver").Status.RecentFirings[0]
@@ -1155,7 +1155,7 @@ var _ = Describe("Trigger controller", func() {
 			Expect(cj.Spec.ConcurrencyPolicy).To(Equal(batchv1.ReplaceConcurrent))
 
 			// The CronJob's last schedule time is the Trigger's.
-			last := metav1.NewTime(clock.Add(-time.Hour).Truncate(time.Second))
+			last := metav1.NewTime(clock.Now().Add(-time.Hour).Truncate(time.Second))
 			cj.Status.LastScheduleTime = &last
 			Expect(k8sClient.Status().Update(ctx, cj)).To(Succeed())
 			reconcileTrigger("upd")
@@ -1384,7 +1384,7 @@ var _ = Describe("Trigger controller", func() {
 				s.Suspend = true
 				s.DedupeKey = "ignored-for-manual-runs"
 			})
-			clock = t.CreationTimestamp.Add(time.Second)
+			clock.Set(t.CreationTimestamp.Add(time.Second))
 			annotate("runnow", map[string]string{
 				aiv1alpha1.AnnotationTriggerRunNow:       "req-1",
 				aiv1alpha1.AnnotationTriggerRunNowCaller: "token",
@@ -1397,7 +1397,7 @@ var _ = Describe("Trigger controller", func() {
 			Expect(runs[0].Annotations[aiv1alpha1.AnnotationTriggerKey]).To(Equal(key))
 			Expect(runs[0].Annotations[aiv1alpha1.AnnotationCaller]).To(Equal("token"))
 			Expect(runs[0].Labels[aiv1alpha1.LabelTrigger]).To(Equal("runnow"))
-			Expect(runs[0].Spec.Input).To(Equal(fmt.Sprintf(`{"at": "%s"}`, clock.UTC().Format("15:04"))))
+			Expect(runs[0].Spec.Input).To(Equal(fmt.Sprintf(`{"at": "%s"}`, clock.Now().UTC().Format("15:04"))))
 			t = getTrigger("runnow")
 			Expect(t.Annotations).NotTo(HaveKey(aiv1alpha1.AnnotationTriggerRunNow))
 			Expect(t.Annotations).NotTo(HaveKey(aiv1alpha1.AnnotationTriggerRunNowCaller))
@@ -1415,7 +1415,7 @@ var _ = Describe("Trigger controller", func() {
 			t := scheduleTrigger("runnow-late", func(s *aiv1alpha1.TriggerSpec) {
 				s.Source.Schedule.StartingDeadlineSeconds = &deadline
 			})
-			clock = t.CreationTimestamp.Add(5 * time.Hour)
+			clock.Set(t.CreationTimestamp.Add(5 * time.Hour))
 			annotate("runnow-late", map[string]string{aiv1alpha1.AnnotationTriggerRunNow: "req-late"})
 			reconcileTrigger("runnow-late")
 			Expect(runsOf("runnow-late")).To(HaveLen(1))
@@ -1443,7 +1443,7 @@ var _ = Describe("Trigger controller", func() {
 			t := scheduleTrigger("runnow-nochain", func(s *aiv1alpha1.TriggerSpec) {
 				s.Target.ChainRef = &corev1.LocalObjectReference{Name: "no-such-chain"}
 			})
-			clock = t.CreationTimestamp.Add(time.Second)
+			clock.Set(t.CreationTimestamp.Add(time.Second))
 			annotate("runnow-nochain", map[string]string{aiv1alpha1.AnnotationTriggerRunNow: "req-x"})
 			reconcileTrigger("runnow-nochain")
 			t = getTrigger("runnow-nochain")
@@ -1593,7 +1593,7 @@ var _ = Describe("Trigger controller", func() {
 			got := tasks()
 			t := scheduleKnightTrigger("kt-cron", nil)
 			due := nextFive(t.CreationTimestamp.Time)
-			clock = due.Add(10 * time.Second)
+			clock.Set(due.Add(10 * time.Second))
 			reconcileTrigger("kt-cron")
 			fireSchedule("kt-cron", due, "")
 
@@ -1647,7 +1647,7 @@ var _ = Describe("Trigger controller", func() {
 			got := tasks()
 			t := scheduleKnightTrigger("kt-fail", nil)
 			due := nextFive(t.CreationTimestamp.Time)
-			clock = due.Add(10 * time.Second)
+			clock.Set(due.Add(10 * time.Second))
 			reconcileTrigger("kt-fail")
 			fireSchedule("kt-fail", due, "")
 			var sent []natspkg.TaskPayload
@@ -1672,7 +1672,7 @@ var _ = Describe("Trigger controller", func() {
 				s.Target.Knight.TimeoutSeconds = ptr.To[int32](600)
 			})
 			due := nextFive(t.CreationTimestamp.Time)
-			clock = due.Add(time.Second)
+			clock.Set(due.Add(time.Second))
 			reconcileTrigger("kt-forbid")
 			fireSchedule("kt-forbid", due, "")
 			var sent []natspkg.TaskPayload
@@ -1680,7 +1680,7 @@ var _ = Describe("Trigger controller", func() {
 			Eventually(func() []aiv1alpha1.TriggerFiring { return getTrigger("kt-forbid").Status.RecentFirings }).Should(HaveLen(1))
 
 			// The next time finds the task active: nothing is sent.
-			clock = due.Add(5*time.Minute + time.Second)
+			clock.Set(due.Add(5*time.Minute + time.Second))
 			fireSchedule("kt-forbid", due.Add(5*time.Minute), "")
 			Eventually(func() []aiv1alpha1.TriggerFiring { return getTrigger("kt-forbid").Status.RecentFirings }, "10s").Should(HaveLen(2))
 			Consistently(func() []natspkg.TaskPayload { return got() }, "200ms").Should(HaveLen(1))
@@ -1688,7 +1688,7 @@ var _ = Describe("Trigger controller", func() {
 			Expect(st.RecentFirings[0].SkipReason).To(ContainSubstring("concurrency Forbid"))
 
 			// No result within timeoutSeconds: lost, and no longer active.
-			clock = due.Add(11 * time.Minute)
+			clock.Set(due.Add(11 * time.Minute))
 			reconcileTrigger("kt-forbid")
 			st = getTrigger("kt-forbid").Status
 			Expect(st.ActiveRuns).To(BeEmpty())
@@ -1711,7 +1711,7 @@ var _ = Describe("Trigger controller", func() {
 			var sent []natspkg.TaskPayload
 			for i := range 4 {
 				at := due.Add(time.Duration(i) * 5 * time.Minute)
-				clock = at.Add(time.Second)
+				clock.Set(at.Add(time.Second))
 				reconcileTrigger("kt-reason")
 				fireSchedule("kt-reason", at, "")
 				Eventually(func() int { sent = got(); return len(sent) }, "10s").Should(Equal(i + 1))
@@ -1721,7 +1721,7 @@ var _ = Describe("Trigger controller", func() {
 			publishResult(sent[1].TaskID, `{"taskId":"`+sent[1].TaskID+`","error":"Task refused: plan","usage_limited":true}`)
 			publishResult(sent[2].TaskID, `{"taskId":"`+sent[2].TaskID+`","output":"fine"}`)
 			// The fourth gets no result.
-			clock = due.Add(2 * time.Hour)
+			clock.Set(due.Add(2 * time.Hour))
 			Eventually(func() bool {
 				reconcileTrigger("kt-reason")
 				return len(getTrigger("kt-reason").Status.ActiveRuns) == 0
@@ -1763,7 +1763,7 @@ var _ = Describe("Trigger controller", func() {
 				s.Concurrency.Policy = aiv1alpha1.TriggerConcurrencyForbid
 			})
 			due := nextFive(t.CreationTimestamp.Time)
-			clock = due.Add(time.Second)
+			clock.Set(due.Add(time.Second))
 			reconcileTrigger("kt-forbid-fresh")
 			fireSchedule("kt-forbid-fresh", due, "")
 			var sent []natspkg.TaskPayload
@@ -1773,7 +1773,7 @@ var _ = Describe("Trigger controller", func() {
 
 			// The result arrives, but no reconcile has collected it yet.
 			publishResult(sent[0].TaskID, `{"taskId":"`+sent[0].TaskID+`","output":"done"}`)
-			clock = due.Add(5*time.Minute + time.Second)
+			clock.Set(due.Add(5*time.Minute + time.Second))
 			fireSchedule("kt-forbid-fresh", due.Add(5*time.Minute), "")
 			Eventually(func() int { sent = got(); return len(sent) }, "10s").Should(Equal(2))
 			Expect(sent[1].TaskID).NotTo(Equal(sent[0].TaskID))
@@ -1789,7 +1789,7 @@ var _ = Describe("Trigger controller", func() {
 				s.Concurrency.MinIntervalSeconds = 300
 			})
 			Expect(consumerExists(getTrigger("kt-burst").Status.Consumer)).To(BeTrue())
-			start := clock
+			start := clock.Now()
 
 			publish(subject, "burst-0", `{"n":0}`)
 			var sent []natspkg.TaskPayload
@@ -1798,7 +1798,7 @@ var _ = Describe("Trigger controller", func() {
 			// The task ends quickly: Forbid alone would let the next event fire.
 			publishResult(sent[0].TaskID, `{"taskId":"`+sent[0].TaskID+`","output":"done"}`)
 			for i := 1; i < 10; i++ {
-				clock = start.Add(time.Duration(i) * 10 * time.Second)
+				clock.Set(start.Add(time.Duration(i) * 10 * time.Second))
 				publish(subject, fmt.Sprintf("burst-%d", i), fmt.Sprintf(`{"n":%d}`, i))
 				Eventually(func() []aiv1alpha1.TriggerFiring { return getTrigger("kt-burst").Status.RecentFirings }, "10s").Should(HaveLen(i + 1))
 			}
@@ -1809,7 +1809,7 @@ var _ = Describe("Trigger controller", func() {
 			Expect(firings("kt-burst", "nats", "skipped")).To(Equal(9.0))
 
 			// An event after an idle period fires at once.
-			clock = start.Add(10 * time.Minute)
+			clock.Set(start.Add(10 * time.Minute))
 			publish(subject, "after-idle", `{"n":10}`)
 			Eventually(func() int { sent = got(); return len(sent) }, "10s").Should(Equal(2))
 			Expect(sent[1].TaskID).NotTo(Equal(sent[0].TaskID))
@@ -1825,7 +1825,7 @@ var _ = Describe("Trigger controller", func() {
 				s.Concurrency.MinIntervalSeconds = 3
 			})
 			Expect(consumerExists(getTrigger("kt-trail").Status.Consumer)).To(BeTrue())
-			start := clock
+			start := clock.Now()
 
 			publish(subject, "trail-0", `{"n":0}`)
 			var sent []natspkg.TaskPayload
@@ -1834,7 +1834,7 @@ var _ = Describe("Trigger controller", func() {
 			publishResult(sent[0].TaskID, `{"taskId":"`+sent[0].TaskID+`","output":"done"}`)
 
 			// A burst inside the interval: one event is held, the rest coalesce.
-			clock = start.Add(time.Second)
+			clock.Set(start.Add(time.Second))
 			for i := 1; i <= 5; i++ {
 				publish(subject, fmt.Sprintf("trail-%d", i), fmt.Sprintf(`{"n":%d}`, i))
 			}
@@ -1843,7 +1843,7 @@ var _ = Describe("Trigger controller", func() {
 			Expect(got()).To(HaveLen(1))
 
 			// The interval ends: the held event fires, once.
-			clock = start.Add(4 * time.Second)
+			clock.Set(start.Add(4 * time.Second))
 			Eventually(func() int { sent = got(); return len(sent) }, "15s").Should(Equal(2))
 			Consistently(func() int { return len(got()) }, "1s").Should(Equal(2))
 			Expect(getTrigger("kt-trail").Status.PendingKey).To(BeEmpty())
@@ -1854,7 +1854,7 @@ var _ = Describe("Trigger controller", func() {
 			got := tasks()
 			t := scheduleKnightTrigger("kt-lookup", nil)
 			due := nextFive(t.CreationTimestamp.Time)
-			clock = due.Add(time.Second)
+			clock.Set(due.Add(time.Second))
 			reconcileTrigger("kt-lookup")
 			fireSchedule("kt-lookup", due, "")
 			fireSchedule("kt-lookup", due.Add(5*time.Minute), "")
@@ -1909,7 +1909,7 @@ var _ = Describe("Trigger controller", func() {
 			})
 		}
 		fireNow := func(name string, at time.Time) {
-			clock = at.Add(time.Second)
+			clock.Set(at.Add(time.Second))
 			fireAt(name, at)
 		}
 		drainEvents := func() []string {
@@ -1987,7 +1987,7 @@ var _ = Describe("Trigger controller", func() {
 			Eventually(func() int { return len(got()) }, "10s").Should(Equal(1))
 
 			// Redelivered two hours later, past the deadline: already sent.
-			clock = due.Add(2 * time.Hour)
+			clock.Set(due.Add(2 * time.Hour))
 			fireAt("kt-redeliver", due)
 			Consistently(func() int { return len(got()) }, "200ms").Should(Equal(1))
 			skipped := getTrigger("kt-redeliver").Status.RecentFirings[0]
@@ -2029,7 +2029,7 @@ var _ = Describe("Trigger controller", func() {
 		It("fires once now for the run-now annotation and records the caller on the task", func() {
 			got := tasks()
 			t := scheduleKnightTrigger("kt-runnow", func(s *aiv1alpha1.TriggerSpec) { s.Suspend = true })
-			clock = t.CreationTimestamp.Add(time.Second)
+			clock.Set(t.CreationTimestamp.Add(time.Second))
 			patch := client.MergeFrom(t.DeepCopy())
 			t.Annotations = map[string]string{
 				aiv1alpha1.AnnotationTriggerRunNow:       "req-k",
@@ -2055,7 +2055,7 @@ var _ = Describe("Trigger controller", func() {
 
 		It("keeps a run-now request that fails transiently, still updates status and warns once", func() {
 			t := scheduleKnightTrigger("kt-runnow-transient", func(s *aiv1alpha1.TriggerSpec) { s.Suspend = true })
-			clock = t.CreationTimestamp.Add(time.Second)
+			clock.Set(t.CreationTimestamp.Add(time.Second))
 			patch := client.MergeFrom(t.DeepCopy())
 			t.Annotations = map[string]string{aiv1alpha1.AnnotationTriggerRunNow: "req-t"}
 			Expect(k8sClient.Patch(ctx, t, patch)).To(Succeed())
@@ -2093,7 +2093,7 @@ var _ = Describe("Trigger controller", func() {
 				s.Concurrency.Policy = aiv1alpha1.TriggerConcurrencyAllow
 			})
 			due := nextFive(t.CreationTimestamp.Time)
-			clock = due.Add(time.Second)
+			clock.Set(due.Add(time.Second))
 			reconcileTrigger("kt-event-order")
 			fireSchedule("kt-event-order", due, "")
 			var sent []natspkg.TaskPayload
@@ -2112,10 +2112,10 @@ var _ = Describe("Trigger controller", func() {
 			// however often it runs.
 			var events []triggerEvent
 			Eventually(func() int {
-				_, events = r.collectTasks(ctx, getTrigger("kt-event-order"), clock)
+				_, events = r.collectTasks(ctx, getTrigger("kt-event-order"), clock.Now())
 				return len(events)
 			}, "10s").Should(Equal(1))
-			_, _ = r.collectTasks(ctx, getTrigger("kt-event-order"), clock)
+			_, _ = r.collectTasks(ctx, getTrigger("kt-event-order"), clock.Now())
 			Expect(events[0].reason).To(Equal("TaskFailed"))
 			Expect(rec.Events).To(BeEmpty())
 
@@ -2134,7 +2134,7 @@ var _ = Describe("Trigger controller", func() {
 		It("records a skipped firing and clears a run-now request for a missing knight", func() {
 			got := tasks()
 			t := scheduleKnightTrigger("kt-runnow-missing", func(s *aiv1alpha1.TriggerSpec) { s.Target.Knight.Name = "nobody" })
-			clock = t.CreationTimestamp.Add(time.Second)
+			clock.Set(t.CreationTimestamp.Add(time.Second))
 			patch := client.MergeFrom(t.DeepCopy())
 			t.Annotations = map[string]string{aiv1alpha1.AnnotationTriggerRunNow: "req-m"}
 			Expect(k8sClient.Patch(ctx, t, patch)).To(Succeed())
@@ -2151,7 +2151,7 @@ var _ = Describe("Trigger controller", func() {
 		It("reports a missing knight or one at another table and sends nothing", func() {
 			got := tasks()
 			t := scheduleKnightTrigger("kt-missing", func(s *aiv1alpha1.TriggerSpec) { s.Target.Knight.Name = "nobody" })
-			clock = nextFive(t.CreationTimestamp.Time).Add(time.Second)
+			clock.Set(nextFive(t.CreationTimestamp.Time).Add(time.Second))
 			reconcileTrigger("kt-missing")
 			cond := meta.FindStatusCondition(getTrigger("kt-missing").Status.Conditions, aiv1alpha1.ConditionTriggerReady)
 			Expect(cond.Status).To(Equal(metav1.ConditionFalse))
@@ -2169,7 +2169,7 @@ var _ = Describe("Trigger controller", func() {
 			t = scheduleKnightTrigger("kt-table", func(s *aiv1alpha1.TriggerSpec) {
 				s.RoundTableRef = &corev1.LocalObjectReference{Name: "trg-other"}
 			})
-			clock = nextFive(t.CreationTimestamp.Time).Add(time.Second)
+			clock.Set(nextFive(t.CreationTimestamp.Time).Add(time.Second))
 			reconcileTrigger("kt-table")
 			cond = meta.FindStatusCondition(getTrigger("kt-table").Status.Conditions, aiv1alpha1.ConditionTriggerReady)
 			Expect(cond.Reason).To(Equal(aiv1alpha1.ReasonTriggerTargetWrongTable))
@@ -2236,7 +2236,7 @@ var _ = Describe("Trigger controller", func() {
 
 		It("fires once now for the run-now annotation on a suspended schedule and records the caller on the Mission", func() {
 			t := scheduleMissionTrigger("mt-runnow", func(s *aiv1alpha1.TriggerSpec) { s.Suspend = true })
-			clock = t.CreationTimestamp.Add(time.Second)
+			clock.Set(t.CreationTimestamp.Add(time.Second))
 			patch := client.MergeFrom(t.DeepCopy())
 			t.Annotations = map[string]string{
 				aiv1alpha1.AnnotationTriggerRunNow:       "req-m",
@@ -2261,7 +2261,7 @@ var _ = Describe("Trigger controller", func() {
 			})
 			Expect(t.Spec.Target.Mission.MetaMission).To(HaveValue(BeTrue()))
 			due := nextFive(t.CreationTimestamp.Time)
-			clock = due.Add(10 * time.Second)
+			clock.Set(due.Add(10 * time.Second))
 			reconcileTrigger("mt-cron")
 			fireSchedule("mt-cron", due, "")
 
@@ -2284,7 +2284,7 @@ var _ = Describe("Trigger controller", func() {
 			Expect(st.ActiveRuns).To(Equal([]string{m.Name}))
 
 			// The next time finds the Mission unfinished: nothing is created.
-			clock = due.Add(5*time.Minute + time.Second)
+			clock.Set(due.Add(5*time.Minute + time.Second))
 			fireSchedule("mt-cron", due.Add(5*time.Minute), "")
 			Eventually(func() []aiv1alpha1.TriggerFiring { return getTrigger("mt-cron").Status.RecentFirings }, "10s").Should(HaveLen(2))
 			Expect(missionsOf("mt-cron")).To(HaveLen(1))
@@ -2299,7 +2299,7 @@ var _ = Describe("Trigger controller", func() {
 				Reason: aiv1alpha1.ReasonMissionSucceeded,
 			})
 			setPhase(&m, aiv1alpha1.MissionPhaseCleaningUp)
-			clock = due.Add(10*time.Minute + time.Second)
+			clock.Set(due.Add(10*time.Minute + time.Second))
 			reconcileTrigger("mt-cron")
 			fireSchedule("mt-cron", due.Add(10*time.Minute), "")
 			Eventually(func() []aiv1alpha1.Mission { return missionsOf("mt-cron") }, "10s").Should(HaveLen(2))
@@ -2351,7 +2351,7 @@ var _ = Describe("Trigger controller", func() {
 				s.Target.Mission.CostBudgetUSD = "1000000"
 			})
 			due := nextFive(t.CreationTimestamp.Time)
-			clock = due.Add(time.Second)
+			clock.Set(due.Add(time.Second))
 			reconcileTrigger("mt-bad")
 			fireSchedule("mt-bad", due, "")
 			Eventually(func() []aiv1alpha1.TriggerFiring { return getTrigger("mt-bad").Status.RecentFirings }, "10s").Should(HaveLen(1))
@@ -2363,7 +2363,7 @@ var _ = Describe("Trigger controller", func() {
 			r.Missions = gateway.MissionOptions{MaxBudgetUSD: 1}
 			t := scheduleMissionTrigger("mt-cap", nil) // budget 2.50, under the default cap of 10
 			due := nextFive(t.CreationTimestamp.Time)
-			clock = due.Add(time.Second)
+			clock.Set(due.Add(time.Second))
 			reconcileTrigger("mt-cap")
 			fireSchedule("mt-cap", due, "")
 			Eventually(func() []aiv1alpha1.TriggerFiring { return getTrigger("mt-cap").Status.RecentFirings }, "10s").Should(HaveLen(1))
@@ -2374,7 +2374,7 @@ var _ = Describe("Trigger controller", func() {
 		It("is not Ready when a mission chain or the planner knight is missing", func() {
 			notReady := func(name, want string) {
 				t := getTrigger(name)
-				clock = nextFive(t.CreationTimestamp.Time).Add(time.Second)
+				clock.Set(nextFive(t.CreationTimestamp.Time).Add(time.Second))
 				reconcileTrigger(name)
 				cond := meta.FindStatusCondition(getTrigger(name).Status.Conditions, aiv1alpha1.ConditionTriggerReady)
 				Expect(cond.Status).To(Equal(metav1.ConditionFalse))
@@ -2395,11 +2395,11 @@ var _ = Describe("Trigger controller", func() {
 		It("counts failed and lost mission runs in roundtable_trigger_runs_finished_total", func() {
 			t := scheduleMissionTrigger("mt-fin", nil)
 			due := nextFive(t.CreationTimestamp.Time)
-			clock = due.Add(time.Second)
+			clock.Set(due.Add(time.Second))
 			reconcileTrigger("mt-fin")
 			for i := range 2 {
 				at := due.Add(time.Duration(i) * 5 * time.Minute)
-				clock = at.Add(time.Second)
+				clock.Set(at.Add(time.Second))
 				fireSchedule("mt-fin", at, "")
 				Eventually(func() []aiv1alpha1.Mission { return missionsOf("mt-fin") }, "10s").Should(HaveLen(i + 1))
 				Eventually(func() []aiv1alpha1.TriggerFiring { return getTrigger("mt-fin").Status.RecentFirings }).Should(HaveLen(i + 1))
@@ -2437,13 +2437,13 @@ var _ = Describe("Trigger controller", func() {
 
 			t := scheduleMissionTrigger("mt-limit", nil)
 			due := nextFive(t.CreationTimestamp.Time)
-			clock = due.Add(time.Second)
+			clock.Set(due.Add(time.Second))
 			reconcileTrigger("mt-limit")
 			fireSchedule("mt-limit", due, "")
 			Eventually(func() []aiv1alpha1.Mission { return missionsOf("mt-limit") }, "10s").Should(HaveLen(1))
 			Eventually(func() []aiv1alpha1.TriggerFiring { return getTrigger("mt-limit").Status.RecentFirings }).Should(HaveLen(1))
 
-			clock = due.Add(5*time.Minute + time.Second)
+			clock.Set(due.Add(5*time.Minute + time.Second))
 			fireSchedule("mt-limit", due.Add(5*time.Minute), "")
 			Eventually(func() []aiv1alpha1.TriggerFiring { return getTrigger("mt-limit").Status.RecentFirings }, "10s").Should(HaveLen(2))
 			Expect(missionsOf("mt-limit")).To(HaveLen(1))
