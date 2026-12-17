@@ -117,12 +117,14 @@ reports that reach from Prometheus's oldest sample (`reach` and `oldestSample`
 in `GET /api/history`). Series that began after the monitors were turned on
 have no data before then.
 
-## One fleet
+## One table or all of them
 
-A dashboard shows one fleet: the NATS subject prefix `dashboard.env.FLEET_PREFIX`
-(default `fleet-a`) and the JetStream results stream `dashboard.env.FLEET_STREAM`
-(default `fleet_a_results`). `dashboard.env.NAMESPACE` is the namespace it watches.
-To see another fleet, run another dashboard with other values.
+By default a dashboard shows every RoundTable in the namespace it watches
+(`dashboard.env.NAMESPACE`). To show only one table, set the NATS subject prefix
+`dashboard.env.FLEET_PREFIX` (for example `fleet-a`) and the JetStream results
+stream `dashboard.env.FLEET_STREAM` (for example `fleet_a_results`). Both default
+to empty, which means no filter. To see several filtered tables, run one
+dashboard for each.
 
 ## The vault volume
 

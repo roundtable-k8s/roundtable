@@ -119,6 +119,16 @@ telemetry.otlp.protocol is http/protobuf (4318).
 {{- end }}
 
 {{/*
+OTLP/HTTP traces endpoint of the optional collector (port 4318). A
+signal-specific endpoint is used as given, so it carries the /v1/traces path.
+The dashboard exports over OTLP/HTTP only, so it gets this whatever
+telemetry.otlp.protocol is.
+*/}}
+{{- define "roundtable-operator.collectorTracesEndpoint" -}}
+{{- printf "http://%s.%s.svc.cluster.local:4318/v1/traces" (include "roundtable-operator.collectorName" .) .Release.Namespace }}
+{{- end }}
+
+{{/*
 Selector labels of the optional collector. Deliberately a different
 app.kubernetes.io/name from the operator so the operator's Deployment selector
 and NetworkPolicy never match collector pods.

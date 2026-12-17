@@ -59,7 +59,7 @@ has "$cdocs" 'automountServiceAccountToken: false' "collector mounts SA token"
 # The default endpoint must be <svc>.<ns>.svc.cluster.local: the operator only
 # treats .svc[.cluster.local] hosts as cluster Services, so a shorter name gets
 # a Cilium toFQDNs rule that never matches and isolated knights can't export (#1173).
-for ep in $(grep -o 'value: "http://[^"]*otel-collector[^"]*"' <<<"$col" | sed 's/^value: "//; s/"$//'); do
+for ep in $(grep -o 'value: "http://[^"]*otel-collector[^"]*"' <<<"$col" | grep -v '/v1/traces' | sed 's/^value: "//; s/"$//'); do
   [[ "$ep" =~ ^http://[a-z0-9-]+\.obs\.svc\.cluster\.local:4317$ ]] || fail "default collector endpoint $ep is not <svc>.<ns>.svc.cluster.local"
 done
 colh="$(render -n obs --set telemetry.enabled=true --set telemetry.collector.enabled=true --set telemetry.otlp.protocol=http/protobuf)"
@@ -84,3 +84,18 @@ if command -v otelcol-contrib >/dev/null; then
   otelcol-contrib validate --config "$tmp" || fail "otelcol-contrib validate failed"
 fi
 echo "telemetry collector OK"
+
+# --- dashboard: no table filter by default, OTLP/HTTP traces endpoint (#1251) ---
+dash="$(render --show-only templates/dashboard.yaml)"
+[ "$(grep -A1 'name: FLEET_PREFIX' <<<"$dash" | grep -c 'value: ""')" = 1 ] || fail "FLEET_PREFIX must default to empty"
+[ "$(grep -A1 'name: FLEET_STREAM' <<<"$dash" | grep -c 'value: ""')" = 1 ] || fail "FLEET_STREAM must default to empty"
+fp="$(render --show-only templates/dashboard.yaml --set dashboard.env.FLEET_PREFIX=fleet-b)"
+[ "$(grep -A1 'name: FLEET_PREFIX' <<<"$fp" | grep -c 'value: "fleet-b"')" = 1 ] || fail "FLEET_PREFIX override not honoured"
+lacks "$dash" 'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT' "traces endpoint rendered by default"
+dcol="$(render -n obs --set telemetry.enabled=true --set telemetry.collector.enabled=true --show-only templates/dashboard.yaml)"
+has "$dcol" 'value: "http://rt-roundtable-operator-otel-collector.obs.svc.cluster.local:4318/v1/traces"' "dashboard traces endpoint must use 4318"
+has "$dcol" 'value: "http://rt-roundtable-operator-otel-collector.obs.svc.cluster.local:4317"' "dashboard shared endpoint must stay 4317"
+[ "$(grep -c 'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT' <<<"$col")" = 1 ] || fail "traces endpoint only on the dashboard"
+dext="$(render --set telemetry.enabled=true --set telemetry.collector.enabled=true --set telemetry.otlp.endpoint=http://x:4317 --show-only templates/dashboard.yaml)"
+lacks "$dext" 'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT' "traces endpoint set despite explicit telemetry.otlp.endpoint"
+echo "dashboard telemetry OK"

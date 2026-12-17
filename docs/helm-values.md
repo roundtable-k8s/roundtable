@@ -235,8 +235,8 @@ See [dashboard.md](dashboard.md) for the pages, access and authentication.
 | `dashboard.httpRoute.annotations` / `.labels` | map | `{}` | Extra metadata on the HTTPRoute |
 | `dashboard.env.NATS_URL` | string | `nats://nats.database.svc:4222` | NATS server URL |
 | `dashboard.env.NAMESPACE` | string | `roundtable` | Namespace to watch |
-| `dashboard.env.FLEET_PREFIX` | string | `fleet-a` | NATS subject prefix of the fleet the dashboard shows |
-| `dashboard.env.FLEET_STREAM` | string | `fleet_a_results` | JetStream results stream the dashboard reads |
+| `dashboard.env.FLEET_PREFIX` | string | `""` | Optional filter: NATS subject prefix of the one table the dashboard shows. Empty shows every RoundTable |
+| `dashboard.env.FLEET_STREAM` | string | `""` | Optional filter: JetStream results stream of that table. Empty means no filter |
 | `dashboard.vault.enabled` | bool | `true` | Mount shared Obsidian vault |
 | `dashboard.vault.claimName` | string | `roundtable-vault` | Vault PVC name |
 | `dashboard.podSecurityContext` | object | `{runAsUser: 65532, runAsGroup: 65532}` | Dashboard pod `securityContext` (`runAsNonRoot` and the `RuntimeDefault` seccomp profile are always set). When `dashboard.vault.enabled` and `fsGroup` is not set, `fsGroup` defaults to `runAsGroup` so the pod can read the vault volume; set `fsGroup` explicitly to override. The chart-defaulted `fsGroup` also sets `fsGroupChangePolicy: OnRootMismatch` so the shared vault is not recursively chgrped on every start. Many CSI drivers skip `fsGroup` on RWX volumes; the reliable way to read mode-600 vault files is `podSecurityContext.runAsUser: 1000` and `runAsGroup: 1000` (the owner of the files). An empty `{}` keeps the always-set defaults, and `runAsNonRoot`/`seccompProfile` set here override them |
