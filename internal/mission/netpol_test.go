@@ -285,13 +285,21 @@ func TestNetPolSettingsFromEnv(t *testing.T) {
 			want: func(s *NetPolSettings) { s.DNSPodLabels = map[string]string{"k8s-app": "coredns"} },
 		},
 		{
-			// Pins current behaviour: a DNS label value made only of malformed
-			// entries replaces the default selector with nil, so the DNS peer
-			// has no pod selector and matches every pod in the DNS namespace.
-			// Tracked in #751; this case must change when #751 lands.
-			name: "malformed dns labels clear the default selector",
+			// A value with no usable entry keeps the default selector, so the
+			// DNS peer still matches only kube-dns pods (#751).
+			name: "malformed dns labels keep the default selector",
 			env:  map[string]string{EnvNetPolDNSPodLabels: "=x"},
-			want: func(s *NetPolSettings) { s.DNSPodLabels = nil },
+			want: func(*NetPolSettings) {},
+		},
+		{
+			name: "malformed nats labels keep the unset default",
+			env:  map[string]string{EnvNetPolNATSPodLabels: "kube-dns"},
+			want: func(*NetPolSettings) {},
+		},
+		{
+			name: "dns labels with one valid entry are used",
+			env:  map[string]string{EnvNetPolDNSPodLabels: "=x,k8s-app=coredns"},
+			want: func(s *NetPolSettings) { s.DNSPodLabels = map[string]string{"k8s-app": "coredns"} },
 		},
 		{
 			name: "whitespace-only dns labels keep the default",
@@ -317,6 +325,7 @@ func TestNetPolSettingsFromEnv(t *testing.T) {
 }
 
 func TestNetPolEnvProblems(t *testing.T) {
+	// want holds (variable name, raw value) pairs each message must mention.
 	tests := []struct {
 		name string
 		env  map[string]string
@@ -327,21 +336,31 @@ func TestNetPolEnvProblems(t *testing.T) {
 		{name: "0 with whitespace", env: map[string]string{EnvNetPolEnabled: " 0 "}},
 		{name: "true", env: map[string]string{EnvNetPolEnabled: "true"}},
 		{name: "whitespace only", env: map[string]string{EnvNetPolEnabled: "   "}},
-		{name: "bogus", env: map[string]string{EnvNetPolEnabled: "bogus"}, want: []string{"bogus"}},
-		{name: "off", env: map[string]string{EnvNetPolEnabled: "off"}, want: []string{"off"}},
+		{name: "bogus", env: map[string]string{EnvNetPolEnabled: "bogus"}, want: []string{EnvNetPolEnabled, "bogus"}},
+		{name: "off", env: map[string]string{EnvNetPolEnabled: "off"}, want: []string{EnvNetPolEnabled, "off"}},
+		{name: "dns labels blank", env: map[string]string{EnvNetPolDNSPodLabels: "  "}},
+		{name: "dns labels valid", env: map[string]string{EnvNetPolDNSPodLabels: "k8s-app=coredns"}},
+		{name: "dns labels one valid entry", env: map[string]string{EnvNetPolDNSPodLabels: "=x,k8s-app=coredns"}},
+		{name: "dns labels all malformed", env: map[string]string{EnvNetPolDNSPodLabels: "=x"}, want: []string{EnvNetPolDNSPodLabels, "=x"}},
+		{name: "nats labels valid", env: map[string]string{EnvNetPolNATSPodLabels: "app=nats"}},
+		{name: "nats labels all malformed", env: map[string]string{EnvNetPolNATSPodLabels: "kube-dns"}, want: []string{EnvNetPolNATSPodLabels, "kube-dns"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			for _, k := range []string{EnvNetPolEnabled, EnvNetPolNATSPodLabels, EnvNetPolDNSPodLabels} {
+				t.Setenv(k, "")
+			}
 			for k, v := range tt.env {
 				t.Setenv(k, v)
 			}
 			got := NetPolEnvProblems()
-			if len(got) != len(tt.want) {
-				t.Fatalf("NetPolEnvProblems() = %q, want %d message(s)", got, len(tt.want))
+			if len(got) != len(tt.want)/2 {
+				t.Fatalf("NetPolEnvProblems() = %q, want %d message(s)", got, len(tt.want)/2)
 			}
-			for i, value := range tt.want {
-				if !strings.Contains(got[i], EnvNetPolEnabled) || !strings.Contains(got[i], value) {
-					t.Errorf("message %q must name %s and value %q", got[i], EnvNetPolEnabled, value)
+			for i := 0; i < len(tt.want); i += 2 {
+				msg := got[i/2]
+				if !strings.Contains(msg, tt.want[i]) || !strings.Contains(msg, tt.want[i+1]) {
+					t.Errorf("message %q must name %s and value %q", msg, tt.want[i], tt.want[i+1])
 				}
 			}
 		})

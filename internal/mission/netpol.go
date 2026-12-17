@@ -58,13 +58,17 @@ func NetPolSettingsFromEnv() NetPolSettings {
 		}
 	}
 	if v := os.Getenv(EnvNetPolNATSPodLabels); strings.TrimSpace(v) != "" {
-		s.NATSPodLabels = ParseLabelList(v)
+		if labels := ParseLabelList(v); labels != nil {
+			s.NATSPodLabels = labels
+		}
 	}
 	if v := strings.TrimSpace(os.Getenv(EnvNetPolDNSNamespace)); v != "" {
 		s.DNSNamespace = v
 	}
 	if v := os.Getenv(EnvNetPolDNSPodLabels); strings.TrimSpace(v) != "" {
-		s.DNSPodLabels = ParseLabelList(v)
+		if labels := ParseLabelList(v); labels != nil {
+			s.DNSPodLabels = labels
+		}
 	}
 	return s
 }
@@ -80,6 +84,14 @@ func NetPolEnvProblems() []string {
 			problems = append(problems, fmt.Sprintf(
 				"%s=%q is not a boolean; ignored, mission NetworkPolicies stay enabled", EnvNetPolEnabled, v))
 		}
+	}
+	if v := os.Getenv(EnvNetPolNATSPodLabels); strings.TrimSpace(v) != "" && ParseLabelList(v) == nil {
+		problems = append(problems, fmt.Sprintf(
+			"%s=%q has no usable key=value label; ignored, the NATS peer keeps its default (any pod in the NATS namespace)", EnvNetPolNATSPodLabels, v))
+	}
+	if v := os.Getenv(EnvNetPolDNSPodLabels); strings.TrimSpace(v) != "" && ParseLabelList(v) == nil {
+		problems = append(problems, fmt.Sprintf(
+			"%s=%q has no usable key=value label; ignored, the DNS peer keeps its default selector (k8s-app=kube-dns)", EnvNetPolDNSPodLabels, v))
 	}
 	return problems
 }
