@@ -363,8 +363,10 @@ dashboard:
   env:
     NATS_URL: "nats://nats.database.svc:4222"
     NAMESPACE: "roundtable"
-    FLEET_PREFIX: "fleet-a"
-    FLEET_STREAM: "fleet_a_results"
+    # Optional filter to show one table: its NATS subject prefix and JetStream
+    # results stream. Empty (the default) shows every RoundTable.
+    FLEET_PREFIX: ""
+    FLEET_STREAM: ""
   vault:
     enabled: true
     claimName: "roundtable-vault"

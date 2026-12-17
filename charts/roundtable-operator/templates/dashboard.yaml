@@ -127,6 +127,11 @@ spec:
             - name: VAULT_PATH
               value: "/vault"
             {{- include "roundtable-operator.telemetryEnv" (dict "root" . "service" "roundtable-ui") | nindent 12 }}
+            {{- if and .Values.telemetry.enabled .Values.telemetry.collector.enabled (not .Values.telemetry.otlp.endpoint) }}
+            # The dashboard exports over OTLP/HTTP only; the shared endpoint above may be the collector's gRPC port.
+            - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+              value: {{ include "roundtable-operator.collectorTracesEndpoint" . | quote }}
+            {{- end }}
             {{- if and .Values.telemetry.enabled .Values.telemetry.traceUrlTemplate }}
             - name: TRACE_URL_TEMPLATE
               value: {{ .Values.telemetry.traceUrlTemplate | quote }}
