@@ -10,7 +10,10 @@ watch the queue.
 operator (RoundTable spec.prFeedback, polls GitHub every 5 min)
   detect: merge conflict (mergeable_state dirty) | failed checks on the PR head | failed merge_group run
   trace:  PR URL → the chain step that opened it → knight + runId
+  ├─ jobs of the run still queued/running (a re-run) → wait, not a failure
   ├─ flaky (failed and passed on one commit) → flake issue, no fix round
+  ├─ first CI failure of the commit → re-run failed jobs once, no fix round
+  │     re-run passes → flake issue | fails again → go on below
   ├─ fix rounds used up → label needs-human + comment
   └─ otherwise → feedback Chain: spec.input = failure + trimmed log, run
         fix_<coder>  (resumeRunId = pipeline runId)  "Result: pushed | no change"
@@ -72,11 +75,15 @@ a rotating GitHub App installation token keeps working. It needs:
 | list PRs, read a PR | Pull requests: read |
 | check runs on the PR head, merge_group workflow runs, job logs | Checks / Actions: read. **Public repositories need none.** |
 | label and comment on PRs, open flake issues | Issues / Pull requests: write |
+| re-run the failed jobs of a first CI failure (`rerunFailedJobs`, optional) | Actions: write |
 
-No `workflows` or Actions write access: the watcher never re-runs jobs or
-touches workflows; the lead re-queues with `gh pr merge --auto` as it does in
-the pipeline's merge step. For a private repository add Checks: read and
-Actions: read to the GitHub App.
+No `workflows` access: the watcher never touches workflows, and the only jobs
+it re-runs are the failed jobs of a commit's first CI failure, once (`POST
+/actions/runs/<id>/rerun-failed-jobs`). Without Actions: write that call is
+refused (403 or 404); the watcher logs it and starts the fix round as if
+`rerunFailedJobs` were off. The lead re-queues with `gh pr merge --auto` as it
+does in the pipeline's merge step. For a private repository add Checks: read
+and Actions: read to the GitHub App.
 
 ## Detection
 
@@ -105,6 +112,12 @@ handled once; a re-run of the same failure does not start another round. A
 conflict round that pushes nothing is not repeated; one that rebases and still
 conflicts has a new head and starts the next round. `unknown` (GitHub has not
 computed the state yet) counts as no conflict until a later poll.
+
+A failed check whose workflow run has a job that is queued or in progress (the
+run ID is read from the job URL) is not a failure yet: a re-run replaces the
+failed attempts, and the jobs that depend on a re-run job (an aggregating
+`build` job, say) keep their old failure on the commit until their own new
+attempt starts.
 
 **Tracing the author.** The watcher looks through the Chains in the
 RoundTable's namespace for a step whose output names the PR (a PR URL or
@@ -216,9 +229,14 @@ queue decision rests on the git diff.
   A run that failed or produced no output says so, with the failed steps'
   errors. A round that pushed, or whose failure cleared (a flake), gets no
   such comment. Builtin engine only.
-
-The watcher has no Actions write access, so it does not re-run a flaky job
-itself; a re-queue by the lead or a manual re-run does that.
+- **Re-run first.** With `rerunFailedJobs` (default true, builtin engine
+  only), the first CI failure of a head commit re-runs the failed jobs of
+  its workflow runs once and starts no fix round (status: `rerunHeadSHA`,
+  `rerunRequestedAt`). If the re-run passes, the failed checks are reported as
+  flaky as above and auto-merge goes on. If it fails again (every failed
+  check has an attempt that started after the request) or no new attempt
+  starts within 30 minutes, the fix round starts as usual. A commit is re-run
+  at most once; merge-queue failures and conflicts are never re-run.
 
 ## Engines
 

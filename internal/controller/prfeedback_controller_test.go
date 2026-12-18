@@ -51,6 +51,10 @@ type fakePRGitHub struct {
 	labels   map[string][]string
 	comments map[string][]string
 	issues   []map[string]any
+	// rerunStatus answers rerun-failed-jobs: 0 (the default) is 403, a
+	// token without Actions: write; reruns are the run IDs re-run.
+	rerunStatus int
+	reruns      []string
 }
 
 func newFakePRGitHub() *fakePRGitHub {
@@ -99,6 +103,14 @@ func (f *fakePRGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, f.logs[strings.TrimPrefix(r.URL.Path, "/blob/")])
 	case r.Method == http.MethodGet && len(parts) == 4 && parts[1] == "runs" && parts[3] == "jobs":
 		write(map[string]any{"jobs": []map[string]any{{"id": 900, "name": "build", "conclusion": "failure"}}})
+	case r.Method == http.MethodPost && len(parts) == 4 && parts[0] == "actions" && parts[1] == "runs" && parts[3] == "rerun-failed-jobs":
+		if f.rerunStatus == 0 {
+			http.Error(w, `{"message": "Resource not accessible by integration"}`, http.StatusForbidden)
+			return
+		}
+		f.reruns = append(f.reruns, parts[2])
+		w.WriteHeader(f.rerunStatus)
+		write(map[string]any{})
 	case r.Method == http.MethodPost && len(parts) == 3 && parts[0] == "issues" && parts[2] == "labels":
 		for _, l := range body()["labels"].([]any) {
 			f.labels[parts[1]] = append(f.labels[parts[1]], l.(string))
@@ -143,6 +155,17 @@ func fakeCheck(id int, name, conclusion, started string) map[string]any {
 		"id": id, "name": name, "status": "completed", "conclusion": conclusion, "started_at": started,
 		"html_url": fmt.Sprintf("https://github.com/o/r/actions/runs/1/job/%d", id), "app": map[string]any{"slug": "github-actions"},
 	}
+}
+
+// fakeRunCheck is an Actions check run of workflow run runID.
+func fakeRunCheck(id, runID int, name, status, conclusion, started string) map[string]any {
+	c := fakeCheck(id, name, conclusion, started)
+	c["status"] = status
+	c["html_url"] = fmt.Sprintf("https://github.com/o/r/actions/runs/%d/job/%d", runID, id)
+	if status != "completed" {
+		c["conclusion"] = nil
+	}
+	return c
 }
 
 var _ = Describe("PR feedback watcher", func() {
@@ -333,6 +356,106 @@ var _ = Describe("PR feedback watcher", func() {
 		reconcileOnce()
 		Expect(gh.issues).To(HaveLen(1))
 		Expect(gh.comments["6"]).To(HaveLen(1))
+	})
+
+	It("re-runs the failed jobs of a first CI failure once, waits for the re-run and reports a pass as a flake (#1255)", func() {
+		gh.rerunStatus = http.StatusCreated
+		gh.pulls = []map[string]any{fakePull(7, "h7")}
+		gh.checks["h7"] = []map[string]any{
+			fakeRunCheck(301, 55, "ui", "completed", "failure", "2026-11-23T11:00:00Z"),
+			fakeRunCheck(302, 55, "build", "completed", "failure", "2026-11-23T11:05:00Z"),
+		}
+		reconcileOnce()
+
+		rec := prRecord(7)
+		Expect(rec).NotTo(BeNil())
+		Expect(gh.reruns).To(Equal([]string{"55"}))
+		Expect(rec.Phase).To(Equal(aiv1alpha1.PRFeedbackWatching))
+		Expect(rec.Attempts).To(BeZero())
+		Expect(rec.RerunHeadSHA).To(Equal("h7"))
+		Expect(rec.RerunRequestedAt).NotTo(BeNil())
+		Expect(feedbackChain().Annotations).NotTo(HaveKey(aiv1alpha1.AnnotationChainRun), "no fix round")
+
+		// The re-run is in progress: ui runs again, the aggregating build's
+		// first-attempt failure is still on the commit. Not a failure.
+		gh.checks["h7"] = append(gh.checks["h7"], fakeRunCheck(303, 55, "ui", "in_progress", "", "2026-11-23T12:01:00Z"))
+		now = now.Add(5 * time.Minute)
+		reconcileOnce()
+		rec = prRecord(7)
+		Expect(rec.Phase).To(Equal(aiv1alpha1.PRFeedbackWatching))
+		Expect(rec.FailedChecks).To(Equal([]string{"build", "ui"}))
+		Expect(gh.reruns).To(HaveLen(1))
+		Expect(feedbackChain().Annotations).NotTo(HaveKey(aiv1alpha1.AnnotationChainRun))
+
+		// The re-run passes: a flake, no fix round.
+		gh.checks["h7"] = []map[string]any{
+			fakeRunCheck(301, 55, "ui", "completed", "failure", "2026-11-23T11:00:00Z"),
+			fakeRunCheck(302, 55, "build", "completed", "failure", "2026-11-23T11:05:00Z"),
+			fakeRunCheck(303, 55, "ui", "completed", "success", "2026-11-23T12:01:00Z"),
+			fakeRunCheck(304, 55, "build", "completed", "success", "2026-11-23T12:06:00Z"),
+		}
+		now = now.Add(5 * time.Minute)
+		reconcileOnce()
+		rec = prRecord(7)
+		Expect(rec.Phase).To(Equal(aiv1alpha1.PRFeedbackWatching))
+		Expect(rec.Attempts).To(BeZero())
+		Expect(rec.RerunRequestedAt).To(BeNil())
+		Expect(gh.issues).To(HaveLen(2))
+		Expect([]any{gh.issues[0]["title"], gh.issues[1]["title"]}).To(ConsistOf("Flaky check: build", "Flaky check: ui"))
+		Expect(gh.comments["7"]).To(ConsistOf(ContainSubstring("Flaky check(s)")))
+		Expect(feedbackChain().Annotations).NotTo(HaveKey(aiv1alpha1.AnnotationChainRun))
+	})
+
+	It("starts a fix round when the re-run fails again on the same commit (#1255)", func() {
+		gh.rerunStatus = http.StatusCreated
+		gh.pulls = []map[string]any{fakePull(8, "h8")}
+		gh.checks["h8"] = []map[string]any{fakeRunCheck(401, 66, "test", "completed", "failure", "2026-11-23T11:00:00Z")}
+		reconcileOnce()
+		Expect(gh.reruns).To(Equal([]string{"66"}))
+		Expect(prRecord(8).Attempts).To(BeZero())
+
+		// Same failure, no new attempt yet: still waiting.
+		now = now.Add(5 * time.Minute)
+		reconcileOnce()
+		Expect(prRecord(8).Phase).To(Equal(aiv1alpha1.PRFeedbackWatching))
+		Expect(feedbackChain().Annotations).NotTo(HaveKey(aiv1alpha1.AnnotationChainRun))
+
+		gh.checks["h8"] = append(gh.checks["h8"], fakeRunCheck(402, 66, "test", "completed", "failure", "2026-11-23T12:02:00Z"))
+		now = now.Add(5 * time.Minute)
+		reconcileOnce()
+		rec := prRecord(8)
+		Expect(rec.Phase).To(Equal(aiv1alpha1.PRFeedbackFixing))
+		Expect(rec.Attempts).To(BeEquivalentTo(1))
+		Expect(rec.RerunRequestedAt).To(BeNil())
+		Expect(gh.reruns).To(HaveLen(1), "re-run once per commit")
+		Expect(feedbackChain().Annotations[aiv1alpha1.AnnotationChainRun]).To(HavePrefix("prfeedback-8-"))
+		Expect(gh.issues).To(BeEmpty())
+	})
+
+	It("goes on to the fix round when the token may not re-run jobs (#1255)", func() {
+		gh.pulls = []map[string]any{fakePull(9, "h9")}
+		gh.checks["h9"] = []map[string]any{fakeRunCheck(501, 77, "test", "completed", "failure", "2026-11-23T11:00:00Z")}
+		reconcileOnce()
+		rec := prRecord(9)
+		Expect(status().LastError).To(BeEmpty())
+		Expect(gh.reruns).To(BeEmpty())
+		Expect(rec.RerunHeadSHA).To(Equal("h9"))
+		Expect(rec.RerunRequestedAt).To(BeNil())
+		Expect(rec.Phase).To(Equal(aiv1alpha1.PRFeedbackFixing))
+		Expect(rec.Attempts).To(BeEquivalentTo(1))
+	})
+
+	It("starts the fix round at once when rerunFailedJobs is false (#1255)", func() {
+		gh.rerunStatus = http.StatusCreated
+		rt := &aiv1alpha1.RoundTable{}
+		Expect(k8sClient.Get(ctx, rtKey, rt)).To(Succeed())
+		rt.Spec.PRFeedback.RerunFailedJobs = new(false)
+		Expect(k8sClient.Update(ctx, rt)).To(Succeed())
+		gh.pulls = []map[string]any{fakePull(10, "h10")}
+		gh.checks["h10"] = []map[string]any{fakeRunCheck(601, 88, "test", "completed", "failure", "2026-11-23T11:00:00Z")}
+		reconcileOnce()
+		Expect(gh.reruns).To(BeEmpty())
+		Expect(prRecord(10).Phase).To(Equal(aiv1alpha1.PRFeedbackFixing))
 	})
 
 	It("ignores merge-guard, a policy check that passes then fails on one commit: no flake issue, no fix round", func() {
