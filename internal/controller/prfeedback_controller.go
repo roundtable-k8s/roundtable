@@ -512,6 +512,7 @@ func ignoredChecks(cfg *aiv1alpha1.PRFeedbackSpec) map[string]bool {
 func detectFailure(pr *github.PullRequest, checks []github.CheckRun, mg *mergeGroup, ignore map[string]bool) *failure {
 	latest, passed := latestChecks(checks)
 	pending := pendingRuns(checks)
+	stale := staleChecks(checks)
 	var names []string
 	url := ""
 	flaky := true
@@ -519,9 +520,11 @@ func detectFailure(pr *github.PullRequest, checks []github.CheckRun, mg *mergeGr
 		if cr.Status != ghCompleted || !isFailedConclusion(cr.Conclusion) || ignore[name] {
 			continue
 		}
-		if id := checkRunID(cr); id != 0 && pending[id] {
+		if id := checkRunID(cr); id != 0 && (pending[id] || stale[id][name]) {
 			// A newer attempt of the same workflow run is queued or
-			// running (e.g. a re-run): its result is not known yet.
+			// running, or this job's own new attempt has not started yet
+			// (a re-run whose dependent jobs, e.g. an aggregating build
+			// job, wait for it): the result is not known yet.
 			continue
 		}
 		names = append(names, name)
@@ -585,6 +588,40 @@ func pendingRuns(checks []github.CheckRun) map[int64]bool {
 		}
 		if id := checkRunID(cr); id != 0 {
 			out[id] = true
+		}
+	}
+	return out
+}
+
+// staleChecks returns, per workflow run, the check names with fewer
+// attempts than the run has: a re-run adds an attempt of every job (the jobs
+// it does not re-run are copied), so a job that lags behind is waiting for
+// its new attempt, e.g. an aggregating build job that needs a re-run job.
+func staleChecks(checks []github.CheckRun) map[int64]map[string]bool {
+	count := map[int64]map[string]int{}
+	for _, cr := range checks {
+		id := checkRunID(cr)
+		if id == 0 {
+			continue
+		}
+		if count[id] == nil {
+			count[id] = map[string]int{}
+		}
+		count[id][sanitizeCheckName(cr.Name)]++
+	}
+	out := map[int64]map[string]bool{}
+	for id, names := range count {
+		most := 0
+		for _, n := range names {
+			most = max(most, n)
+		}
+		for name, n := range names {
+			if n < most {
+				if out[id] == nil {
+					out[id] = map[string]bool{}
+				}
+				out[id][name] = true
+			}
 		}
 	}
 	return out
@@ -765,7 +802,7 @@ func (r *PRFeedbackReconciler) pollRepo(ctx context.Context, gh *github.Client, 
 				errs = append(errs, fmt.Errorf("PR #%d no-push comment: %w", pr.Number, err))
 			}
 		}
-		if f != nil && rec != nil && rec.RerunRequestedAt != nil && rec.RerunHeadSHA == pr.Head.SHA && rec.LastFailure == f.key {
+		if f != nil && rec != nil && rec.RerunRequestedAt != nil && rec.RerunHeadSHA == pr.Head.SHA && f.kind == failureKindCI {
 			// The failed jobs were re-run: wait for the re-run's result. If it
 			// failed again (or never started), go on to the fix round.
 			if !rerunSettled(rec, f, checks, r.now()) {
