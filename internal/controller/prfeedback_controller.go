@@ -219,11 +219,11 @@ func (r *PRFeedbackReconciler) poll(ctx context.Context, rt *aiv1alpha1.RoundTab
 	if err := r.Get(ctx, types.NamespacedName{Namespace: rt.Namespace, Name: feedbackChainName(cfg)}, chain); err != nil {
 		return fmt.Errorf("feedback chain %s: %w", feedbackChainName(cfg), err)
 	}
-	r.finishActiveRun(chain, st)
+	ended := r.finishActiveRun(chain, st)
 
 	var errs []error
 	for _, repo := range cfg.Repos {
-		if err := r.pollRepo(ctx, gh, rt, cfg, st, repo); err != nil {
+		if err := r.pollRepo(ctx, gh, rt, cfg, st, repo, ended); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", repo, err))
 		}
 	}
@@ -237,11 +237,21 @@ func (r *PRFeedbackReconciler) poll(ctx context.Context, rt *aiv1alpha1.RoundTab
 	return errors.Join(errs...)
 }
 
+// endedRound is a fix round whose feedback run finished during this poll.
+type endedRound struct {
+	// key is the record key of the pull request, repo#number.
+	key string
+	// summary says how the run ended and what the knight answered, for the
+	// comment on a round that pushed nothing.
+	summary string
+}
+
 // finishActiveRun closes the record of a feedback run that has finished (or
-// whose run trigger someone replaced).
-func (r *PRFeedbackReconciler) finishActiveRun(chain *aiv1alpha1.Chain, st *aiv1alpha1.PRFeedbackStatus) {
+// whose run trigger someone replaced). It returns the round that finished,
+// or nil: a round ends exactly once, so the caller acts on it once.
+func (r *PRFeedbackReconciler) finishActiveRun(chain *aiv1alpha1.Chain, st *aiv1alpha1.PRFeedbackStatus) *endedRound {
 	if st.ActiveRun == "" {
-		return
+		return nil
 	}
 	prKey, trigger, _ := strings.Cut(st.ActiveRun, "@")
 	msg := ""
@@ -256,7 +266,7 @@ func (r *PRFeedbackReconciler) finishActiveRun(chain *aiv1alpha1.Chain, st *aiv1
 		// the start timeout the round is refunded and queued again.
 		rec := findRecordByKey(st, prKey)
 		if rec == nil || rec.UpdatedAt == nil || r.now().Sub(rec.UpdatedAt.Time) < prFeedbackStartTimeout {
-			return
+			return nil
 		}
 		st.ActiveRun = ""
 		if rec.Phase == aiv1alpha1.PRFeedbackFixing {
@@ -265,16 +275,112 @@ func (r *PRFeedbackReconciler) finishActiveRun(chain *aiv1alpha1.Chain, st *aiv1
 			rec.Message = "feedback chain " + chain.Name + " did not start the run; queued again"
 			r.touch(rec)
 		}
-		return
+		return nil
 	default:
-		return // running
+		return nil // running
 	}
 	st.ActiveRun = ""
-	if rec := findRecordByKey(st, prKey); rec != nil && rec.Phase == aiv1alpha1.PRFeedbackFixing {
-		rec.Phase = aiv1alpha1.PRFeedbackWatching
-		rec.Message = msg
-		r.touch(rec)
+	rec := findRecordByKey(st, prKey)
+	if rec == nil || rec.Phase != aiv1alpha1.PRFeedbackFixing {
+		return nil
 	}
+	rec.Phase = aiv1alpha1.PRFeedbackWatching
+	rec.Message = msg
+	r.touch(rec)
+	return &endedRound{key: prKey, summary: roundSummary(chain)}
+}
+
+// roundCommentOutputLimit caps the knight's reply quoted in a no-push comment.
+const roundCommentOutputLimit = 2000
+
+// roundSummary describes how a finished feedback run ended and quotes the
+// knight's reply: the output of the step that ends with a "Result:" line (the
+// fix step), else the first step output. The reply is the knight's unverified
+// account of CI output the PR's code controls, so it is sanitised, trimmed to
+// its tail (where the Result line is) and fenced.
+func roundSummary(chain *aiv1alpha1.Chain) string {
+	var b strings.Builder
+	run := sanitizeCheckName(chain.Status.RunID)
+	if run == "" {
+		run = "(unknown)"
+	}
+	fmt.Fprintf(&b, "The feedback run %s ended %s.", run, chain.Status.Phase)
+	output, result := "", ""
+	var stepErrs []string
+	for _, ss := range chain.Status.StepStatuses {
+		if ss.Error != "" && ss.Phase == aiv1alpha1.ChainStepPhaseFailed {
+			stepErrs = append(stepErrs, ss.Name+": "+ss.Error)
+		}
+		if strings.TrimSpace(ss.Output) == "" {
+			continue
+		}
+		if line := resultLine(ss.Output); line != "" && result == "" {
+			output, result = ss.Output, line
+		} else if output == "" {
+			output = ss.Output
+		}
+	}
+	if result != "" {
+		fmt.Fprintf(&b, " Knight's result: %s", sanitizeLine(result, 300))
+	}
+	switch {
+	case output != "":
+		b.WriteString("\n\nThe knight's reply (its own unverified account, shown as text only):\n\n")
+		b.WriteString(fenceMarkdown(tailUTF8(sanitizeLog(output), roundCommentOutputLimit)))
+	case chain.Status.Phase == aiv1alpha1.ChainPhaseFailed:
+		b.WriteString(" It failed and produced no output.")
+	default:
+		b.WriteString(" It produced no output.")
+	}
+	if len(stepErrs) > 0 {
+		b.WriteString("\n\nStep errors:\n\n")
+		b.WriteString(fenceMarkdown(tailUTF8(sanitizeLog(strings.Join(stepErrs, "\n")), roundCommentOutputLimit)))
+	}
+	return b.String()
+}
+
+// resultLine returns the last line of output that starts with "Result:".
+func resultLine(output string) string {
+	lines := strings.Split(output, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if l := strings.TrimSpace(lines[i]); strings.HasPrefix(l, "Result:") {
+			return l
+		}
+	}
+	return ""
+}
+
+// sanitizeLine makes untrusted text one inline-code span of at most n bytes.
+func sanitizeLine(s string, n int) string {
+	s = strings.Join(strings.Fields(sanitizeLog(s)), " ")
+	s = strings.ReplaceAll(s, "`", "'")
+	return "`" + truncateUTF8(s, n) + "`"
+}
+
+// tailUTF8 keeps the last n bytes of s, marking the cut.
+func tailUTF8(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= n {
+		return s
+	}
+	return "[truncated]… " + strings.ToValidUTF8(s[len(s)-n:], "")
+}
+
+// fenceMarkdown wraps untrusted text in a Markdown code fence it cannot
+// close: the fence is longer than any backtick run inside. Mentions, links
+// and Markdown inside a code block are not rendered.
+func fenceMarkdown(s string) string {
+	longest, run := 0, 0
+	for _, r := range s {
+		if r == '`' {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	fence := strings.Repeat("`", max(3, longest+1))
+	return fence + "text\n" + strings.TrimRight(s, "\n") + "\n" + fence
 }
 
 func isChainDone(p aiv1alpha1.ChainPhase) bool {
@@ -461,7 +567,7 @@ func describeFailure(kind string, checks []string) string {
 }
 
 // pollRepo checks every watched pull request of one repository.
-func (r *PRFeedbackReconciler) pollRepo(ctx context.Context, gh *github.Client, rt *aiv1alpha1.RoundTable, cfg *aiv1alpha1.PRFeedbackSpec, st *aiv1alpha1.PRFeedbackStatus, repo string) error {
+func (r *PRFeedbackReconciler) pollRepo(ctx context.Context, gh *github.Client, rt *aiv1alpha1.RoundTable, cfg *aiv1alpha1.PRFeedbackSpec, st *aiv1alpha1.PRFeedbackStatus, repo string, ended *endedRound) error {
 	log := logf.FromContext(ctx).WithValues("repo", repo)
 	pulls, err := gh.ListOpenPulls(ctx, repo)
 	if err != nil {
@@ -567,6 +673,15 @@ func (r *PRFeedbackReconciler) pollRepo(ctx context.Context, gh *github.Client, 
 			rec.LastFailure = ""
 			rec.Message = "failure cleared before a fix round started"
 			r.touch(rec)
+		}
+		if f != nil && rec != nil && ended != nil && ended.key == recordKey(repo, number) && rec.FailureHeadSHA == pr.Head.SHA {
+			// The round just ended, pushed nothing and the failure stands:
+			// say what the knight found, so the PR is not left silent.
+			body := fmt.Sprintf("Fix round %d/%d ended with no push: head %s is unchanged and the failure is still there (%s).\n\n%s",
+				rec.Attempts, maxAttempts, sanitizeCheckName(pr.Head.SHA), describeFailure(rec.FailureKind, rec.FailedChecks), ended.summary)
+			if err := gh.Comment(ctx, repo, pr.Number, body); err != nil {
+				errs = append(errs, fmt.Errorf("PR #%d no-push comment: %w", pr.Number, err))
+			}
 		}
 		if f == nil || rec != nil && rec.LastFailure == f.key {
 			continue

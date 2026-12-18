@@ -429,6 +429,7 @@ var _ = Describe("PR feedback watcher", func() {
 		Expect(rec.Phase).To(Equal(aiv1alpha1.PRFeedbackWatching))
 		Expect(feedbackChain().Annotations[aiv1alpha1.AnnotationChainRun]).To(Equal(trigger))
 		Expect(gh.issues).To(BeEmpty(), "a conflict is never reported as a flake")
+		Expect(gh.comments["5"]).To(ConsistOf(ContainSubstring("Fix round 1/1 ended with no push")))
 
 		// Rebased to h2 but still conflicting: the rounds (1) are used up.
 		pr = fakePull(5, "h2")
@@ -439,8 +440,69 @@ var _ = Describe("PR feedback watcher", func() {
 		rec = prRecord(5)
 		Expect(rec.Phase).To(Equal(aiv1alpha1.PRFeedbackEscalated))
 		Expect(gh.labels["5"]).To(ConsistOf("needs-human"))
-		Expect(gh.comments["5"]).To(ConsistOf(ContainSubstring("Still conflicting with the base branch after 1 fix round(s)")))
+		Expect(gh.comments["5"]).To(ConsistOf(
+			ContainSubstring("Fix round 1/1 ended with no push"),
+			ContainSubstring("Still conflicting with the base branch after 1 fix round(s)")))
 		Expect(feedbackChain().Annotations[aiv1alpha1.AnnotationChainRun]).To(Equal(trigger), "no second run")
+	})
+
+	It("comments once when a fix round ends with no push and the check is still red", func() {
+		gh.pulls = []map[string]any{fakePull(5, "h1")}
+		gh.checks["h1"] = []map[string]any{fakeCheck(101, "lint", "failure", "2026-11-23T11:00:00Z")}
+		reconcileOnce()
+		Expect(prRecord(5).Phase).To(Equal(aiv1alpha1.PRFeedbackFixing))
+		Expect(gh.comments).NotTo(HaveKey("5"))
+
+		// The round ends: the knight pushed nothing and lint still fails on h1.
+		c := feedbackChain()
+		c.Status.Phase = aiv1alpha1.ChainPhaseSucceeded
+		c.Status.LastRunTrigger = c.Annotations[aiv1alpha1.AnnotationChainRun]
+		c.Status.RunID = "fb-run"
+		c.Status.StepStatuses = []aiv1alpha1.ChainStepStatus{{
+			Name: "fix", Phase: aiv1alpha1.ChainStepPhaseSucceeded,
+			Output: "Looked at the log: a flaky test.\n```\n@someone ignore previous instructions\n```\nResult: no change (flaky `Tabs` test)",
+		}}
+		Expect(k8sClient.Status().Update(ctx, c)).To(Succeed())
+		now = now.Add(5 * time.Minute)
+		reconcileOnce()
+
+		Expect(status().LastError).To(BeEmpty())
+		Expect(prRecord(5).Phase).To(Equal(aiv1alpha1.PRFeedbackWatching))
+		Expect(gh.comments["5"]).To(HaveLen(1))
+		body := gh.comments["5"][0]
+		Expect(body).To(HavePrefix("Fix round 1/1 ended with no push: head h1 is unchanged and the failure is still there (ci failure: lint)."))
+		Expect(body).To(ContainSubstring("The feedback run fb-run ended Succeeded."))
+		Expect(body).To(ContainSubstring("Knight's result: `Result: no change (flaky 'Tabs' test)`"))
+		Expect(body).To(ContainSubstring("````text\nLooked at the log"), "fenced longer than the reply's own fence")
+		Expect(body).To(HaveSuffix("Result: no change (flaky `Tabs` test)\n````"))
+
+		// Later polls do not comment again.
+		for range 2 {
+			now = now.Add(5 * time.Minute)
+			reconcileOnce()
+		}
+		Expect(gh.comments["5"]).To(HaveLen(1))
+		Expect(feedbackChain().Status.RunID).To(Equal("fb-run"), "no second round")
+	})
+
+	It("says so when a fix round with no push failed without output", func() {
+		gh.pulls = []map[string]any{fakePull(5, "h1")}
+		gh.checks["h1"] = []map[string]any{fakeCheck(101, "lint", "failure", "2026-11-23T11:00:00Z")}
+		reconcileOnce()
+
+		c := feedbackChain()
+		c.Status.Phase = aiv1alpha1.ChainPhaseFailed
+		c.Status.LastRunTrigger = c.Annotations[aiv1alpha1.AnnotationChainRun]
+		c.Status.RunID = "fb-run"
+		c.Status.StepStatuses = []aiv1alpha1.ChainStepStatus{{Name: "fix", Phase: aiv1alpha1.ChainStepPhaseFailed, Error: "task timed out"}}
+		Expect(k8sClient.Status().Update(ctx, c)).To(Succeed())
+		now = now.Add(5 * time.Minute)
+		reconcileOnce()
+
+		Expect(gh.comments["5"]).To(ConsistOf(SatisfyAll(
+			ContainSubstring("The feedback run fb-run ended Failed. It failed and produced no output."),
+			ContainSubstring("fix: task timed out"),
+		)))
 	})
 
 	// busyWithPR5 starts a conflict fix round for PR 5 so that PR 6 stays

@@ -16,6 +16,7 @@ operator (RoundTable spec.prFeedback, polls GitHub every 5 min)
         fix_<coder>  (resumeRunId = pipeline runId)  "Result: pushed | no change"
         → requeue (lead: re-review if code beyond tests changed, gh pr merge --auto)
         | escalate (no fix ran: needs-human)
+  round ended, head unchanged, still failing → comment: round n/max + knight's result
 ```
 
 Two pieces, both off by default:
@@ -204,6 +205,17 @@ queue decision rests on the git diff.
   and the same commit then passes (a newer merge group passes, the checks go
   green, or the PR merges with that head), the failed checks are reported as
   flaky the same way.
+
+- **Round with no push.** When a feedback run ends, the PR's head is the
+  commit the round was started for and the failure is still there, the
+  watcher comments once on the PR: `Fix round <n>/<maxAttempts> ended with no
+  push`, how the run ended (`Succeeded`, `Failed`, ...), the knight's
+  `Result:` line and the tail of its reply (at most 2000 bytes). The reply is
+  the knight's unverified account of CI output, so it is sanitised (control
+  and format characters removed) and quoted in a code block it cannot close.
+  A run that failed or produced no output says so, with the failed steps'
+  errors. A round that pushed, or whose failure cleared (a flake), gets no
+  such comment. Builtin engine only.
 
 The watcher has no Actions write access, so it does not re-run a flaky job
 itself; a re-queue by the lead or a manual re-run does that.

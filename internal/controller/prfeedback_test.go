@@ -576,7 +576,7 @@ func TestFinishActiveRunRefundsUntriggeredRound(t *testing.T) {
 	old := metav1.NewTime(now.Add(-prFeedbackStartTimeout - time.Minute))
 	rec.UpdatedAt = &old
 	st.ActiveRun = "o/r#7@prfeedback-7-1" // saved, then the operator stopped before triggering
-	r.finishActiveRun(chain, st)
+	_ = r.finishActiveRun(chain, st)
 	if st.ActiveRun != "" || rec.Phase != aiv1alpha1.PRFeedbackQueued || rec.Attempts != 0 {
 		t.Fatalf("round not queued again: %+v active=%q", *rec, st.ActiveRun)
 	}
@@ -590,5 +590,29 @@ func TestInputFields(t *testing.T) {
 		if f := inputFields(in); len(f) != 0 {
 			t.Errorf("inputFields(%q) = %v", in, f)
 		}
+	}
+}
+
+func TestRoundSummary(t *testing.T) {
+	ch := &aiv1alpha1.Chain{Status: aiv1alpha1.ChainStatus{Phase: aiv1alpha1.ChainPhaseSucceeded, RunID: "r1", StepStatuses: []aiv1alpha1.ChainStepStatus{
+		{Name: "fix_a", Phase: aiv1alpha1.ChainStepPhaseSucceeded, Output: "x\u202e\n``` `````\nResult: pushed abc\nResult: no change (flaky)\n"},
+		{Name: "requeue", Phase: aiv1alpha1.ChainStepPhaseSucceeded, Output: "queued"},
+	}}}
+	got := roundSummary(ch)
+	for _, want := range []string{"Knight's result: `Result: no change (flaky)`", "``````text\nx\n", "\n``````"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("summary missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "queued") || strings.Contains(got, "\u202e") {
+		t.Errorf("summary quotes the wrong step or keeps format characters:\n%s", got)
+	}
+	empty := roundSummary(&aiv1alpha1.Chain{Status: aiv1alpha1.ChainStatus{Phase: aiv1alpha1.ChainPhaseSucceeded}})
+	if !strings.Contains(empty, "It produced no output.") {
+		t.Errorf("empty summary = %q", empty)
+	}
+	long := tailUTF8(strings.Repeat("a", 3000)+"Result: no change (x)", roundCommentOutputLimit)
+	if !strings.HasPrefix(long, "[truncated]") || !strings.HasSuffix(long, "Result: no change (x)") {
+		t.Errorf("tail = %q", long)
 	}
 }
