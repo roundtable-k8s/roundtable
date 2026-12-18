@@ -511,11 +511,17 @@ func ignoredChecks(cfg *aiv1alpha1.PRFeedbackSpec) map[string]bool {
 // named in ignore are skipped.
 func detectFailure(pr *github.PullRequest, checks []github.CheckRun, mg *mergeGroup, ignore map[string]bool) *failure {
 	latest, passed := latestChecks(checks)
+	pending := pendingRuns(checks)
 	var names []string
 	url := ""
 	flaky := true
 	for name, cr := range latest {
 		if cr.Status != ghCompleted || !isFailedConclusion(cr.Conclusion) || ignore[name] {
+			continue
+		}
+		if id := checkRunID(cr); id != 0 && pending[id] {
+			// A newer attempt of the same workflow run is queued or
+			// running (e.g. a re-run): its result is not known yet.
 			continue
 		}
 		names = append(names, name)
@@ -546,6 +552,81 @@ func detectFailure(pr *github.PullRequest, checks []github.CheckRun, mg *mergeGr
 	}
 	sort.Strings(f.checks)
 	return f
+}
+
+// actionsRunURL matches the workflow run ID in the URL of an Actions job:
+// https://github.com/<owner>/<repo>/actions/runs/<run id>/job/<job id>.
+var actionsRunURL = regexp.MustCompile(`/actions/runs/(\d+)/job/`)
+
+// checkRunID returns the workflow run ID of an Actions check run, 0 if it
+// is not one or the run cannot be read from its URLs.
+func checkRunID(cr github.CheckRun) int64 {
+	if !cr.IsActions() {
+		return 0
+	}
+	for _, u := range []string{cr.DetailsURL, cr.HTMLURL} {
+		if m := actionsRunURL.FindStringSubmatch(u); m != nil {
+			id, _ := strconv.ParseInt(m[1], 10, 64)
+			return id
+		}
+	}
+	return 0
+}
+
+// pendingRuns is the set of workflow runs with a job that is queued or in
+// progress. A failed job of such a run may be an older attempt that a
+// re-run is replacing (a re-run also re-runs the jobs that need it, such as
+// an aggregating build job), so it does not count as a failure yet.
+func pendingRuns(checks []github.CheckRun) map[int64]bool {
+	out := map[int64]bool{}
+	for _, cr := range checks {
+		if cr.Status == ghCompleted {
+			continue
+		}
+		if id := checkRunID(cr); id != 0 {
+			out[id] = true
+		}
+	}
+	return out
+}
+
+// failedRunIDs returns the workflow runs of the named failed Actions checks.
+func failedRunIDs(checks []github.CheckRun, names []string) []int64 {
+	latest, _ := latestChecks(checks)
+	var ids []int64
+	for _, name := range names {
+		cr, ok := latest[name]
+		if !ok || !isFailedConclusion(cr.Conclusion) {
+			continue
+		}
+		if id := checkRunID(cr); id != 0 && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+// rerunEnabled reports spec.prFeedback.rerunFailedJobs (default true).
+func rerunEnabled(cfg *aiv1alpha1.PRFeedbackSpec) bool {
+	return cfg.RerunFailedJobs == nil || *cfg.RerunFailedJobs
+}
+
+// rerunSettled reports whether the result of a requested re-run is known:
+// every failed check has an attempt that started after the request, or the
+// re-run never showed up within prFeedbackStartTimeout.
+func rerunSettled(rec *aiv1alpha1.PRFeedbackPullRequest, f *failure, checks []github.CheckRun, now time.Time) bool {
+	if rec.RerunRequestedAt == nil || now.Sub(rec.RerunRequestedAt.Time) >= prFeedbackStartTimeout {
+		return true
+	}
+	latest, _ := latestChecks(checks)
+	for _, name := range f.checks {
+		cr, ok := latest[name]
+		if !ok || cr.StartedAt == nil || !cr.StartedAt.After(rec.RerunRequestedAt.Time) {
+			return false
+		}
+	}
+	return true
 }
 
 // detectConflict reports a merge conflict with the base branch, keyed by the
@@ -631,6 +712,7 @@ func (r *PRFeedbackReconciler) pollRepo(ctx context.Context, gh *github.Client, 
 				errs = append(errs, err)
 			}
 			rec.FailedChecks, rec.FailureHeadSHA = nil, ""
+			rec.RerunRequestedAt = nil
 			rec.Phase = aiv1alpha1.PRFeedbackWatching
 			rec.Message = "failure cleared without a code change: reported as flaky"
 			r.touch(rec)
@@ -683,8 +765,21 @@ func (r *PRFeedbackReconciler) pollRepo(ctx context.Context, gh *github.Client, 
 				errs = append(errs, fmt.Errorf("PR #%d no-push comment: %w", pr.Number, err))
 			}
 		}
+		if f != nil && rec != nil && rec.RerunRequestedAt != nil && rec.RerunHeadSHA == pr.Head.SHA && rec.LastFailure == f.key {
+			// The failed jobs were re-run: wait for the re-run's result. If it
+			// failed again (or never started), go on to the fix round.
+			if !rerunSettled(rec, f, checks, r.now()) {
+				continue
+			}
+			rec.RerunRequestedAt = nil
+			rec.LastFailure = ""
+		}
 		if f == nil || rec != nil && rec.LastFailure == f.key {
 			continue
+		}
+		if rec != nil {
+			// A new failure: any awaited re-run is over.
+			rec.RerunRequestedAt = nil
 		}
 
 		if rec == nil {
@@ -729,6 +824,26 @@ func (r *PRFeedbackReconciler) pollRepo(ctx context.Context, gh *github.Client, 
 		rec.FailureHeadSHA = pr.Head.SHA
 		rec.FailedChecks = f.checks
 		r.touch(rec)
+
+		if f.kind == failureKindCI && rerunEnabled(cfg) && rec.RerunHeadSHA != pr.Head.SHA {
+			// First CI failure of this commit: re-run its failed jobs once
+			// instead of a fix round. A pass is then reported as a flake
+			// (failureCleared above); a second failure starts the round.
+			rerun, err := r.rerunFailedJobs(ctx, gh, repo, pr.Number, failedRunIDs(checks, f.checks))
+			if err != nil {
+				errs = append(errs, err)
+				rec.LastFailure = "" // retry next poll
+				continue
+			}
+			rec.RerunHeadSHA = pr.Head.SHA
+			if rerun {
+				rec.RerunRequestedAt = &metav1.Time{Time: r.now()}
+				rec.Phase = aiv1alpha1.PRFeedbackWatching
+				rec.Message = "re-running failed jobs once: " + strings.Join(f.checks, ", ")
+				r.Recorder.Eventf(rt, corev1.EventTypeNormal, "PRFeedbackRerun", "%s#%d: %s", repo, pr.Number, rec.Message)
+				continue
+			}
+		}
 
 		if rec.Attempts >= maxAttempts {
 			body := fmt.Sprintf("CI is still failing after %d fix round(s) (%s: %s, %s). Escalating to a human.", rec.Attempts, f.kind, strings.Join(f.checks, ", "), f.url)
@@ -904,6 +1019,34 @@ func authorInChain(ch *aiv1alpha1.Chain, re prMatcher) (prAuthor, bool) {
 		}
 	}
 	return prAuthor{}, false
+}
+
+// rerunFailedJobs re-runs the failed jobs of the given workflow runs. It
+// reports false, and no error, when nothing was re-run: no Actions run is
+// known or the token may not re-run jobs (403/404, it lacks Actions: write);
+// the caller then goes on to the fix round.
+func (r *PRFeedbackReconciler) rerunFailedJobs(ctx context.Context, gh *github.Client, repo string, number int, runIDs []int64) (bool, error) {
+	log := logf.FromContext(ctx).WithValues("repo", repo, "pr", number)
+	rerun := false
+	for _, id := range runIDs {
+		err := gh.RerunFailedJobs(ctx, repo, id)
+		switch {
+		case err == nil:
+			rerun = true
+		case github.IsForbidden(err) || github.IsNotFound(err):
+			// Logged once per commit: the commit is marked as re-run.
+			log.Info("Cannot re-run failed jobs (the token needs Actions: write); starting a fix round instead", "run", id, "error", err.Error())
+			return rerun, nil
+		default:
+			if rerun {
+				// Part of the runs re-run: wait for them anyway.
+				log.Error(err, "Re-run of failed jobs failed", "run", id)
+				return true, nil
+			}
+			return false, fmt.Errorf("PR #%d re-run failed jobs of run %d: %w", number, id, err)
+		}
+	}
+	return rerun, nil
 }
 
 // reportFlakes opens (or comments on) one flake issue per check and links it
