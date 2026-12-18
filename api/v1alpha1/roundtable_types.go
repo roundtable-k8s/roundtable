@@ -689,6 +689,16 @@ type PRFeedbackSpec struct {
 	// +optional
 	ResetAttemptsOnResolvedConflict bool `json:"resetAttemptsOnResolvedConflict,omitempty"`
 
+	// rerunFailedJobs, when true (the default), re-runs the failed jobs of
+	// a pull request's first CI failure on a commit once, through the
+	// GitHub Actions API, before any fix round: a rerun that passes is
+	// reported as a flake, a rerun that fails again starts the fix round.
+	// The token needs Actions: write for it; without it the watcher logs
+	// once and goes on to the fix round. Only the builtin engine honours it.
+	// +kubebuilder:default=true
+	// +optional
+	RerunFailedJobs *bool `json:"rerunFailedJobs,omitempty"`
+
 	// pollIntervalSeconds is how often GitHub is polled.
 	// +kubebuilder:default=300
 	// +kubebuilder:validation:Minimum=60
@@ -840,6 +850,14 @@ type PRFeedbackPullRequest struct {
 	// +kubebuilder:validation:Enum=merge-queue;ci;conflict
 	// +optional
 	FailureKind string `json:"failureKind,omitempty"`
+	// rerunHeadSHA is the head commit whose failed CI jobs the watcher
+	// re-ran (or tried to): failed jobs are re-run at most once per commit.
+	// +optional
+	RerunHeadSHA string `json:"rerunHeadSHA,omitempty"`
+	// rerunRequestedAt is when the re-run of rerunHeadSHA was requested,
+	// set while its result is awaited and cleared once it is known.
+	// +optional
+	RerunRequestedAt *metav1.Time `json:"rerunRequestedAt,omitempty"`
 	// failureURL links the failed run or check.
 	// +optional
 	FailureURL string `json:"failureURL,omitempty"`

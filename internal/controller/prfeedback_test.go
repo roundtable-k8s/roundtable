@@ -22,6 +22,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -614,5 +615,51 @@ func TestRoundSummary(t *testing.T) {
 	long := tailUTF8(strings.Repeat("a", 3000)+"Result: no change (x)", roundCommentOutputLimit)
 	if !strings.HasPrefix(long, "[truncated]") || !strings.HasSuffix(long, "Result: no change (x)") {
 		t.Errorf("tail = %q", long)
+	}
+}
+
+// runCheck is an Actions check run of workflow run 7.
+func runCheck(id int64, name, status, conclusion string, started int) github.CheckRun {
+	cr := actionsCheck(id, name, conclusion, started)
+	cr.Status = status
+	cr.HTMLURL = "https://github.com/o/r/actions/runs/7/job/" + strconv.FormatInt(id, 10)
+	return cr
+}
+
+// TestDetectFailureIgnoresStaleAttempts: a failed job of a workflow run that
+// is being re-run is not a failure (#1255, roundtable-ui#1110).
+func TestDetectFailureIgnoresStaleAttempts(t *testing.T) {
+	pr := &github.PullRequest{}
+	pr.Head.SHA = "h1"
+	first := []github.CheckRun{
+		runCheck(1, "go", "completed", "success", 1),
+		runCheck(2, "ui", "completed", "failure", 1),
+		runCheck(3, "build", "completed", "failure", 5),
+	}
+	f := detectFailure(pr, first, nil, nil)
+	if f == nil || strings.Join(f.checks, ",") != "build,ui" {
+		t.Fatalf("first attempt: got %+v, want build,ui", f)
+	}
+	// Re-run: go is copied with its old start, ui runs again.
+	running := append(slices.Clone(first), runCheck(4, "go", "completed", "success", 1), runCheck(5, "ui", "in_progress", "", 30))
+	if f := detectFailure(pr, running, nil, nil); f != nil {
+		t.Fatalf("re-run in progress: got %+v, want no failure", f)
+	}
+	// ui passed, build's new attempt has not started yet: build is stale.
+	gap := append(slices.Clone(first), runCheck(4, "go", "completed", "success", 1), runCheck(5, "ui", "completed", "success", 30))
+	if f := detectFailure(pr, gap, nil, nil); f != nil {
+		t.Fatalf("before the dependent job restarts: got %+v, want no failure", f)
+	}
+	// The re-run fails again: a failure.
+	again := append(slices.Clone(gap[:4]), runCheck(5, "ui", "completed", "failure", 30), runCheck(6, "build", "completed", "failure", 35))
+	if f := detectFailure(pr, again, nil, nil); f == nil || strings.Join(f.checks, ",") != "build,ui" {
+		t.Fatalf("re-run failed: got %+v, want build,ui", f)
+	}
+}
+
+func TestFailedRunIDs(t *testing.T) {
+	checks := []github.CheckRun{runCheck(1, "ui", "completed", "failure", 1), runCheck(2, "build", "completed", "failure", 2), actionsCheck(3, "ext", "failure", 1)}
+	if got := failedRunIDs(checks, []string{"build", "ext", "ui"}); !slices.Equal(got, []int64{7}) {
+		t.Fatalf("got %v, want [7]", got)
 	}
 }

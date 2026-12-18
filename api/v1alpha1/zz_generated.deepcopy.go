@@ -1866,6 +1866,10 @@ func (in *PRFeedbackPullRequest) DeepCopyInto(out *PRFeedbackPullRequest) {
 		*out = make([]string, len(*in))
 		copy(*out, *in)
 	}
+	if in.RerunRequestedAt != nil {
+		in, out := &in.RerunRequestedAt, &out.RerunRequestedAt
+		*out = (*in).DeepCopy()
+	}
 	if in.UpdatedAt != nil {
 		in, out := &in.UpdatedAt, &out.UpdatedAt
 		*out = (*in).DeepCopy()
@@ -1904,6 +1908,11 @@ func (in *PRFeedbackSpec) DeepCopyInto(out *PRFeedbackSpec) {
 		in, out := &in.TokenSecretRef, &out.TokenSecretRef
 		*out = new(v1.SecretKeySelector)
 		(*in).DeepCopyInto(*out)
+	}
+	if in.RerunFailedJobs != nil {
+		in, out := &in.RerunFailedJobs, &out.RerunFailedJobs
+		*out = new(bool)
+		**out = **in
 	}
 	if in.FallbackKnightRef != nil {
 		in, out := &in.FallbackKnightRef, &out.FallbackKnightRef

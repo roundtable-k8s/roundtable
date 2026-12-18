@@ -923,3 +923,24 @@ func (c *Client) EnsureLabel(ctx context.Context, repo, name, color, description
 	}
 	return false, err
 }
+
+// IsForbidden reports whether err is a 403 from GitHub (e.g. a token without
+// the permission the call needs).
+func IsForbidden(err error) bool {
+	return statusIs(err, http.StatusForbidden)
+}
+
+// RerunFailedJobs re-runs the failed jobs (and the jobs that depend on them)
+// of a completed workflow run. The token needs Actions: write.
+func (c *Client) RerunFailedJobs(ctx context.Context, repo string, runID int64) error {
+	g, err := c.api()
+	if err != nil {
+		return err
+	}
+	owner, name, err := splitRepo(repo)
+	if err != nil {
+		return err
+	}
+	_, err = g.Actions.RerunFailedJobsByID(ctx, owner, name, runID)
+	return err
+}
