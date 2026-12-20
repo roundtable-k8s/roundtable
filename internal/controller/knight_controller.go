@@ -1564,7 +1564,9 @@ func (r *KnightReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&corev1.ConfigMap{}).
 		Owns(&policyv1.PodDisruptionBudget{}).
 		Owns(&networkingv1.NetworkPolicy{}).
-		// Plan-task cap: a knight's share depends on its table and siblings.
+		// RoundTable watch, for two purposes: the plan-task cap (a knight's
+		// share depends on its table and siblings) and rolling out a change
+		// of the table's spec.defaults to its knights (#418).
 		Watches(&aiv1alpha1.RoundTable{},
 			handler.EnqueueRequestsFromMapFunc(r.roundTableKnightRequests),
 			ctrlbuilder.WithPredicates(predicate.GenerationChangedPredicate{})).
