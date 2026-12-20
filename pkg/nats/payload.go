@@ -276,10 +276,13 @@ type TaskResult struct {
 	// (optional). Use Structured() to read it with a prose fallback.
 	Verdict string `json:"verdict,omitempty"`
 
-	// UsageLimited marks a plan-quota refusal: the knight refused the task
-	// before running it because a plan window (claude-knight: "Task refused:
-	// Claude plan ... (resets ...)") is at the knight reserve. Not a failure:
-	// the caller should re-run or defer, not escalate (#321). Deprecated in
+	// UsageLimited marks a plan-quota refusal: the knight hit a plan usage
+	// limit. Either it refused the task before running it because a plan
+	// window (claude-knight: "Task refused: Claude plan ... (resets ...)") is
+	// at the knight reserve, or a usage limit was reached during the run
+	// (claude-knight: "Claude usage limit reached: ..."). Both are deferred,
+	// not failed: the caller should re-run or defer, not escalate (#321,
+	// #415). Deprecated in
 	// the contract in favour of Refused == RefusedQuota; claude-knight sends
 	// both during the transition. Use QuotaRefused to read either.
 	UsageLimited bool `json:"usage_limited,omitempty"`

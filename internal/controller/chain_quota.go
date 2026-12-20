@@ -38,6 +38,11 @@ import (
 // A quota refusal is not a failure, it is "not yet": the chain neither fails
 // nor escalates. The refusal result carries the machine-readable
 // usage_limited flag, and the reason embeds the plan window's reset time.
+//
+// A usage limit reached during a run is the in-run case (#415): the knight
+// has already spawned Claude Code, and the result text is "Claude usage limit
+// reached: ..." with the same usage_limited flag. It carries no parseable
+// reset time, so the step is deferred for quotaDeferFallback (one hour).
 
 // taskRefusedPrefix starts every plan-quota refusal result (result and error
 // fields carry the same text).
