@@ -94,7 +94,7 @@ var _ = Describe("Knight isolation defaults (#387)", func() {
 
 	It("names the RoundTable's default when the table's RuntimeClass is missing", func() {
 		const table = "iso-fleet"
-		gv := "gvisor"
+		gv := "iso-table-missing"
 		rt := &aiv1alpha1.RoundTable{
 			ObjectMeta: metav1.ObjectMeta{Name: table, Namespace: "default"},
 			Spec: aiv1alpha1.RoundTableSpec{
@@ -105,10 +105,6 @@ var _ = Describe("Knight isolation defaults (#387)", func() {
 		Expect(k8sClient.Create(ctx, rt)).To(Succeed())
 		DeferCleanup(func() {
 			_ = k8sClient.Delete(ctx, &aiv1alpha1.RoundTable{ObjectMeta: metav1.ObjectMeta{Name: table, Namespace: "default"}})
-		})
-		_ = k8sClient.Delete(ctx, &nodev1.RuntimeClass{ObjectMeta: metav1.ObjectMeta{Name: "gvisor"}})
-		DeferCleanup(func() {
-			_ = k8sClient.Delete(ctx, &nodev1.RuntimeClass{ObjectMeta: metav1.ObjectMeta{Name: "gvisor"}})
 		})
 
 		k := egressKnight("iso-table-default", nil)
@@ -121,8 +117,9 @@ var _ = Describe("Knight isolation defaults (#387)", func() {
 		Expect(c).NotTo(BeNil())
 		Expect(c.Status).To(Equal(metav1.ConditionFalse))
 		Expect(c.Reason).To(Equal(aiv1alpha1.ReasonRuntimeClassNotFound))
-		Expect(c.Message).To(ContainSubstring(`"gvisor"`))
-		Expect(c.Message).To(ContainSubstring("spec.defaults.runtimeClassName"))
+		Expect(c.Message).To(ContainSubstring(`RuntimeClass "iso-table-missing" does not exist`))
+		Expect(c.Message).To(ContainSubstring("change the RoundTable's spec.defaults.runtimeClassName"))
+		Expect(c.Message).NotTo(ContainSubstring("isolation.runtimeClassName"))
 		Expect(c.Message).To(ContainSubstring("spec.isolation.runtime: none"))
 		Expect(getKnight(k).Status.Phase).To(Equal(aiv1alpha1.KnightPhaseDegraded))
 	})
@@ -184,7 +181,7 @@ var _ = Describe("Knight isolation defaults (#387)", func() {
 })
 
 func TestIsolationState(t *testing.T) {
-	gv := "gvisor"
+	gv := "iso-table-missing"
 	k := &aiv1alpha1.Knight{Spec: aiv1alpha1.KnightSpec{RuntimeClassName: &gv}}
 	setEgress := func(status metav1.ConditionStatus, reason string) {
 		meta.SetStatusCondition(&k.Status.Conditions, metav1.Condition{
@@ -268,35 +265,40 @@ var _ = Describe("Knight arsenal OCI validation", func() {
 // RuntimeClass gets its own fix, and the table default is named by its field.
 func TestRuntimeClassNotFoundMessageNamesSource(t *testing.T) {
 	cases := []struct {
+		name    string
 		src     runtimeClassSource
 		want    []string
 		notWant []string
 	}{
 		{
+			name:    "knight",
 			src:     runtimeClassFromKnight,
 			want:    []string{"spec.runtimeClassName"},
 			notWant: []string{"spec.defaults.runtimeClassName", "isolation.runtimeClassName"},
 		},
 		{
+			name:    "table",
 			src:     runtimeClassFromTable,
 			want:    []string{"spec.defaults.runtimeClassName", "spec.runtimeClassName on the knight"},
 			notWant: []string{"isolation.runtimeClassName"},
 		},
 		{
+			name:    "operator",
 			src:     runtimeClassFromOperator,
 			want:    []string{"isolation.runtimeClassName", "spec.defaults.runtimeClassName"},
 			notWant: nil,
 		},
 	}
 	for _, tc := range cases {
+		tc := tc
 		msg := runtimeClassNotFoundMessage("gvisor", tc.src)
-		assert.Contains(t, msg, `RuntimeClass "gvisor" does not exist`, "source %d", tc.src)
-		assert.Contains(t, msg, "spec.isolation.runtime: none", "source %d", tc.src)
+		assert.Contains(t, msg, `RuntimeClass "gvisor" does not exist`, "%s", tc.name)
+		assert.Contains(t, msg, "spec.isolation.runtime: none", "%s", tc.name)
 		for _, s := range tc.want {
-			assert.Contains(t, msg, s, "source %d", tc.src)
+			assert.Contains(t, msg, s, "%s", tc.name)
 		}
 		for _, s := range tc.notWant {
-			assert.NotContains(t, msg, s, "source %d", tc.src)
+			assert.NotContains(t, msg, s, "%s", tc.name)
 		}
 	}
 }
