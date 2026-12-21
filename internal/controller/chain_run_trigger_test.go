@@ -44,6 +44,9 @@ type pickupFakeNATS struct {
 	floor     uint64
 	delivered uint64
 	seq       uint64
+	// lastStream and lastConsumer record the arguments of the most recent
+	// ConsumerDeliveredSeq call, so tests can check which consumer was asked.
+	lastStream, lastConsumer string
 	// result, when set, is served once by FetchOne (acked off the stream).
 	result *natspkg.TaskResult
 }
@@ -55,7 +58,8 @@ func (f *pickupFakeNATS) PublishJSONSeq(subject string, v any) (uint64, error) {
 	f.seq++
 	return f.seq, nil
 }
-func (f *pickupFakeNATS) ConsumerDeliveredSeq(context.Context, string, string) (uint64, error) {
+func (f *pickupFakeNATS) ConsumerDeliveredSeq(_ context.Context, stream, consumer string) (uint64, error) {
+	f.lastStream, f.lastConsumer = stream, consumer
 	return f.delivered, nil
 }
 func (f *pickupFakeNATS) FetchOne(_ context.Context, _ string, cfg jetstream.ConsumerConfig, _ time.Duration) (jetstream.Msg, error) {
@@ -382,6 +386,8 @@ var _ = Describe("Chain run triggers and step timeout clock", func() {
 			c = get()
 			Expect(c.Status.StepStatuses[0].Phase).To(Equal(aiv1alpha1.ChainStepPhaseRunning))
 			Expect(c.Status.StepStatuses[0].PickedUpAt).NotTo(BeNil())
+			Expect(fake.lastStream).To(Equal("trig_tasks"))
+			Expect(fake.lastConsumer).To(Equal("Trigger-knight-consumer"))
 
 			// 200s after pickup the 120s step timeout fires.
 			setStatus(func(s *aiv1alpha1.ChainStatus) {
@@ -400,6 +406,8 @@ var _ = Describe("Chain run triggers and step timeout clock", func() {
 			fake.floor, fake.delivered = 4, 5 // delivered, not yet acked
 			reconcileN(1)
 			Expect(get().Status.StepStatuses[0].PickedUpAt).NotTo(BeNil())
+			Expect(fake.lastStream).To(Equal("trig_tasks"))
+			Expect(fake.lastConsumer).To(Equal("Trigger-knight-consumer"))
 
 			// 10 minutes after publish (> maxQueueWait 60s) but only 30s after
 			// pickup (< 120s step timeout): must keep running.
