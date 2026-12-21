@@ -181,7 +181,7 @@ var _ = Describe("Knight isolation defaults (#387)", func() {
 })
 
 func TestIsolationState(t *testing.T) {
-	gv := "iso-table-missing"
+	gv := "gvisor"
 	k := &aiv1alpha1.Knight{Spec: aiv1alpha1.KnightSpec{RuntimeClassName: &gv}}
 	setEgress := func(status metav1.ConditionStatus, reason string) {
 		meta.SetStatusCondition(&k.Status.Conditions, metav1.Condition{
@@ -290,7 +290,6 @@ func TestRuntimeClassNotFoundMessageNamesSource(t *testing.T) {
 		},
 	}
 	for _, tc := range cases {
-		tc := tc
 		msg := runtimeClassNotFoundMessage("gvisor", tc.src)
 		assert.Contains(t, msg, `RuntimeClass "gvisor" does not exist`, "%s", tc.name)
 		assert.Contains(t, msg, "spec.isolation.runtime: none", "%s", tc.name)
