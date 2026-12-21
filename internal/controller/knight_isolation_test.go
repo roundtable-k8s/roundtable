@@ -92,6 +92,38 @@ var _ = Describe("Knight isolation defaults (#387)", func() {
 		Expect(isolatedMetric(k, aiv1alpha1.ReasonFQDNPolicyUnavailable)).To(Equal(1.0))
 	})
 
+	It("names the RoundTable's default when the table's RuntimeClass is missing", func() {
+		const table = "iso-fleet"
+		gv := "iso-table-missing"
+		rt := &aiv1alpha1.RoundTable{
+			ObjectMeta: metav1.ObjectMeta{Name: table, Namespace: "default"},
+			Spec: aiv1alpha1.RoundTableSpec{
+				NATS:     aiv1alpha1.RoundTableNATS{SubjectPrefix: "iso", TasksStream: "iso_tasks", ResultsStream: "iso_results"},
+				Defaults: &aiv1alpha1.RoundTableDefaults{RuntimeClassName: &gv},
+			},
+		}
+		Expect(k8sClient.Create(ctx, rt)).To(Succeed())
+		DeferCleanup(func() {
+			_ = k8sClient.Delete(ctx, &aiv1alpha1.RoundTable{ObjectMeta: metav1.ObjectMeta{Name: table, Namespace: "default"}})
+		})
+
+		k := egressKnight("iso-table-default", nil)
+		k.Labels = map[string]string{aiv1alpha1.LabelRoundTable: table}
+		Expect(k8sClient.Create(ctx, k)).To(Succeed())
+		DeferCleanup(deleteKnight, k)
+		reconcileKnight(isolationReconciler(), k)
+
+		c := isolatedCond(k)
+		Expect(c).NotTo(BeNil())
+		Expect(c.Status).To(Equal(metav1.ConditionFalse))
+		Expect(c.Reason).To(Equal(aiv1alpha1.ReasonRuntimeClassNotFound))
+		Expect(c.Message).To(ContainSubstring(`RuntimeClass "iso-table-missing" does not exist`))
+		Expect(c.Message).To(ContainSubstring("change the RoundTable's spec.defaults.runtimeClassName"))
+		Expect(c.Message).NotTo(ContainSubstring("isolation.runtimeClassName"))
+		Expect(c.Message).To(ContainSubstring("spec.isolation.runtime: none"))
+		Expect(getKnight(k).Status.Phase).To(Equal(aiv1alpha1.KnightPhaseDegraded))
+	})
+
 	It("requires a reason to opt out", func() {
 		for _, iso := range []*aiv1alpha1.KnightIsolation{
 			{Runtime: "none"},
@@ -228,3 +260,44 @@ var _ = Describe("Knight arsenal OCI validation", func() {
 		Expect(ok.Spec.Arsenals[0].OCI.PullPolicy).To(Equal(corev1.PullIfNotPresent))
 	})
 })
+
+// TestRuntimeClassNotFoundMessageNamesSource: each source of a missing
+// RuntimeClass gets its own fix, and the table default is named by its field.
+func TestRuntimeClassNotFoundMessageNamesSource(t *testing.T) {
+	cases := []struct {
+		name    string
+		src     runtimeClassSource
+		want    []string
+		notWant []string
+	}{
+		{
+			name:    "knight",
+			src:     runtimeClassFromKnight,
+			want:    []string{"spec.runtimeClassName"},
+			notWant: []string{"spec.defaults.runtimeClassName", "isolation.runtimeClassName"},
+		},
+		{
+			name:    "table",
+			src:     runtimeClassFromTable,
+			want:    []string{"spec.defaults.runtimeClassName", "spec.runtimeClassName on the knight"},
+			notWant: []string{"isolation.runtimeClassName"},
+		},
+		{
+			name:    "operator",
+			src:     runtimeClassFromOperator,
+			want:    []string{"isolation.runtimeClassName", "spec.defaults.runtimeClassName"},
+			notWant: nil,
+		},
+	}
+	for _, tc := range cases {
+		msg := runtimeClassNotFoundMessage("gvisor", tc.src)
+		assert.Contains(t, msg, `RuntimeClass "gvisor" does not exist`, "%s", tc.name)
+		assert.Contains(t, msg, "spec.isolation.runtime: none", "%s", tc.name)
+		for _, s := range tc.want {
+			assert.Contains(t, msg, s, "%s", tc.name)
+		}
+		for _, s := range tc.notWant {
+			assert.NotContains(t, msg, s, "%s", tc.name)
+		}
+	}
+}
