@@ -45,7 +45,6 @@ import (
 
 	aiv1alpha1 "github.com/roundtable-k8s/roundtable/api/v1alpha1"
 	"github.com/roundtable-k8s/roundtable/internal/controller"
-	rtruntime "github.com/roundtable-k8s/roundtable/pkg/runtime"
 )
 
 var (
