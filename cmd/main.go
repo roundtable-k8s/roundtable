@@ -492,21 +492,7 @@ func main() {
 	}
 
 	// Create runtime backends
-	deploymentBackend := knightReconciler.NewDeploymentBackend()
-
-	// Register backends by runtime type name
-	knightReconciler.RuntimeBackend = deploymentBackend // default
-	knightReconciler.RuntimeBackends = map[string]rtruntime.RuntimeBackend{
-		"deployment": deploymentBackend,
-	}
-	if sandboxEnabled {
-		knightReconciler.RuntimeBackends["sandbox"] = rtruntime.NewSandboxBackend(
-			mgr.GetClient(),
-			mgr.GetScheme(),
-			defaultImage,
-			knightReconciler.BuildDrainablePodSpec,
-		)
-	}
+	knightReconciler.RegisterRuntimeBackends(mgr.GetClient(), mgr.GetScheme(), sandboxEnabled)
 
 	if err := knightReconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "Knight")
