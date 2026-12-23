@@ -231,6 +231,60 @@ func TestNextBodyIndexPairsByName(t *testing.T) {
 	}
 }
 
+func TestOrphanedRunningBodyEntryIsSkipped(t *testing.T) {
+	bs := aiv1alpha1.ChainLoopStepStatus{Name: "gone", Iteration: 1, Phase: aiv1alpha1.ChainStepPhaseRunning, TaskID: "t1"}
+	ls := &aiv1alpha1.ChainLoopStatus{Iteration: 1, Steps: []aiv1alpha1.ChainLoopStepStatus{bs}}
+	if !loopInFlight(ls) {
+		t.Fatal("running entry must be in flight")
+	}
+	skipOrphanedBody(&ls.Steps[0])
+	got := ls.Steps[0]
+	if got.Phase != aiv1alpha1.ChainStepPhaseSkipped || got.TaskID != "" || got.CompletedAt == nil || !strings.Contains(got.Error, "removed") {
+		t.Fatalf("unexpected orphan state: %+v", got)
+	}
+	if loopInFlight(ls) {
+		t.Fatal("skipped orphan must not keep the loop in flight")
+	}
+}
+
+func TestLoopLastSkipsOrphanedEntries(t *testing.T) {
+	r := &ChainReconciler{}
+	chain := &aiv1alpha1.Chain{ObjectMeta: metav1.ObjectMeta{Name: "c"}}
+	spec := &aiv1alpha1.ChainStep{Name: "l", Loop: &aiv1alpha1.ChainLoop{
+		From: "rev", Steps: []aiv1alpha1.ChainLoopStep{{Name: "a"}, {Name: "c"}}}}
+	mk := func(iter int32) *aiv1alpha1.ChainLoopStatus {
+		return &aiv1alpha1.ChainLoopStatus{Iteration: iter, Steps: []aiv1alpha1.ChainLoopStepStatus{
+			{Name: "a", Phase: aiv1alpha1.ChainStepPhaseSucceeded, Output: "A"},
+			{Name: "gone", Phase: aiv1alpha1.ChainStepPhaseSkipped, Output: "G"},
+			{Name: "c", Phase: aiv1alpha1.ChainStepPhaseSucceeded, Output: "C"},
+			{Name: "gone2", Phase: aiv1alpha1.ChainStepPhaseSkipped, Output: "G2"},
+		}}
+	}
+	ctx := context.Background()
+	// idx-1 case: before "c" (status index 2) the orphan at 1 is skipped → a.
+	ls := mk(1)
+	if got := r.loopLast(ctx, chain, spec, ls, 2)["step"]; got != "a" {
+		t.Fatalf("idx-1 case: want a, got %q", got)
+	}
+	if got := r.loopLastKey(chain, spec, ls, 2); got != loopBodyKey(chain, "l", "a") {
+		t.Fatalf("idx-1 key: got %q", got)
+	}
+	// Start of the next round: the trailing orphan is skipped → c.
+	ls = mk(2)
+	if got := r.loopLast(ctx, chain, spec, ls, 0)["step"]; got != "c" {
+		t.Fatalf("next-round case: want c, got %q", got)
+	}
+	if got := r.loopLastKey(chain, spec, ls, 0); got != loopBodyKey(chain, "l", "c") {
+		t.Fatalf("next-round key: got %q", got)
+	}
+	// Nothing left before the orphan: fall through to From.
+	ls = &aiv1alpha1.ChainLoopStatus{Iteration: 1, Steps: []aiv1alpha1.ChainLoopStepStatus{
+		{Name: "gone", Phase: aiv1alpha1.ChainStepPhaseSkipped}, {Name: "a"}}}
+	if got := r.loopLastKey(chain, spec, ls, 1); got != "c.rev" {
+		t.Fatalf("fallthrough key: got %q", got)
+	}
+}
+
 func TestEvalConditionDoesNotMutateVars(t *testing.T) {
 	vars := map[string]any{"input": "x"}
 	if _, err := evalCondition("input == 'x'", vars); err != nil {
@@ -590,6 +644,35 @@ var _ = Describe("Chain when conditions and loops", func() {
 		finishLast("merge", "queued")
 		reconcileN(1)
 		Expect(get().Status.Phase).To(Equal(aiv1alpha1.ChainPhaseSucceeded))
+	})
+
+	It("moves on when a loop body step is removed while its task is in flight", func() {
+		start(pipeline(3, ""))
+		reconcileN(1)
+		finishLast("implement", "PR https://example/pr/1")
+		reconcileN(1)
+		finishLast("review", "Verdict: needs changes")
+		reconcileN(1)
+		Expect(tasksFor("fixloop.fix")).To(HaveLen(1))
+
+		// Remove the in-flight "fix" step from the loop body.
+		c := get()
+		for i := range c.Spec.Steps {
+			if c.Spec.Steps[i].Name == "fixloop" {
+				c.Spec.Steps[i].Loop.Steps = c.Spec.Steps[i].Loop.Steps[1:]
+			}
+		}
+		Expect(k8sClient.Update(ctx, c)).To(Succeed())
+		reconcileN(1)
+
+		c = get()
+		loop := status(c, "fixloop")
+		Expect(loop.Loop.Steps[0].Name).To(Equal("fix"))
+		Expect(loop.Loop.Steps[0].Phase).To(Equal(aiv1alpha1.ChainStepPhaseSkipped))
+		Expect(loop.Loop.Steps[0].TaskID).To(BeEmpty())
+		// The loop went on: rereview dispatched, with last = the review, not the removed fix.
+		Expect(tasksFor("fixloop.rereview")).To(HaveLen(1))
+		Expect(tasksFor("fixloop.rereview")[0].Task).To(Equal("re-review after: Verdict: needs changes"))
 	})
 
 	It("runs zero rounds when the first review already passes", func() {

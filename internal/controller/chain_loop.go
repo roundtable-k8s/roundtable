@@ -398,15 +398,40 @@ func nextBodyIndex(ls *aiv1alpha1.ChainLoopStatus, spec *aiv1alpha1.ChainStep) i
 	return -1
 }
 
-// loopLast returns "last" — the step before body index idx in the loop's flow
-// (idx == len(body) means "after the round") — with its full output.
-func (r *ChainReconciler) loopLast(ctx context.Context, chain *aiv1alpha1.Chain, spec *aiv1alpha1.ChainStep, ls *aiv1alpha1.ChainLoopStatus, idx int) map[string]string {
-	empty := map[string]string{"step": "", "phase": "", "output": "", "error": ""}
+// skipOrphanedBody parks a Running status entry whose spec step was removed
+// from the loop body mid-run: its task is dropped, not collected.
+func skipOrphanedBody(bs *aiv1alpha1.ChainLoopStepStatus) {
+	now := metav1.Now()
+	bs.Phase = aiv1alpha1.ChainStepPhaseSkipped
+	bs.Error = "step removed from the loop body"
+	bs.TaskID = ""
+	bs.CompletedAt = &now
+}
+
+// loopLastIndex returns the index into ls.Steps of the entry "last" refers to
+// for body index idx, walking back past entries whose spec step was removed.
+// It returns -1 when there is none.
+func loopLastIndex(spec *aiv1alpha1.ChainStep, ls *aiv1alpha1.ChainLoopStatus, idx int) int {
 	prev := idx - 1
 	if prev < 0 && ls.Iteration > 1 {
 		prev = len(ls.Steps) - 1
 	}
-	if prev >= 0 && prev < len(ls.Steps) {
+	if prev >= len(ls.Steps) {
+		return -1
+	}
+	for ; prev >= 0; prev-- {
+		if loopBodySpec(spec, ls.Steps[prev].Name) != nil {
+			return prev
+		}
+	}
+	return -1
+}
+
+// loopLast returns "last" — the step before body index idx in the loop's flow
+// (idx == len(body) means "after the round") — with its full output.
+func (r *ChainReconciler) loopLast(ctx context.Context, chain *aiv1alpha1.Chain, spec *aiv1alpha1.ChainStep, ls *aiv1alpha1.ChainLoopStatus, idx int) map[string]string {
+	empty := map[string]string{"step": "", "phase": "", "output": "", "error": ""}
+	if prev := loopLastIndex(spec, ls, idx); prev >= 0 {
 		bs := ls.Steps[prev]
 		out := bs.Output
 		if bs.Phase == aiv1alpha1.ChainStepPhaseSucceeded {
@@ -431,11 +456,7 @@ func (r *ChainReconciler) loopLast(ctx context.Context, chain *aiv1alpha1.Chain,
 
 // loopLastKey is the KV key of the step loopLast returns ("" when none).
 func (r *ChainReconciler) loopLastKey(chain *aiv1alpha1.Chain, spec *aiv1alpha1.ChainStep, ls *aiv1alpha1.ChainLoopStatus, idx int) string {
-	prev := idx - 1
-	if prev < 0 && ls.Iteration > 1 {
-		prev = len(ls.Steps) - 1
-	}
-	if prev >= 0 && prev < len(ls.Steps) {
+	if prev := loopLastIndex(spec, ls, idx); prev >= 0 {
 		return loopBodyKey(chain, spec.Name, ls.Steps[prev].Name)
 	}
 	if spec.Loop.From != "" {
@@ -546,9 +567,12 @@ func (r *ChainReconciler) reconcileLoop(ctx context.Context, nc natsConfig, chai
 		if bs.Phase != aiv1alpha1.ChainStepPhaseRunning {
 			continue
 		}
-		if body := loopBodySpec(spec, bs.Name); body != nil {
-			r.collectBodyTask(ctx, nc, chain, spec, body, bs, ss)
+		body := loopBodySpec(spec, bs.Name)
+		if body == nil {
+			skipOrphanedBody(bs)
+			continue
 		}
+		r.collectBodyTask(ctx, nc, chain, spec, body, bs, ss)
 	}
 	// A quota-deferred loop (#321) parks the chain: no further rounds or body
 	// tasks are dispatched until the refused plan window resets.
