@@ -95,10 +95,22 @@ func (s PodSecurity) PodSecurityContext() *corev1.PodSecurityContext {
 // required by the Pod Security Standard "restricted" profile. Every knight
 // container gets it; there is no opt-out.
 func RestrictedContainerSecurityContext() *corev1.SecurityContext {
-	return &corev1.SecurityContext{
-		AllowPrivilegeEscalation: new(false),
-		RunAsNonRoot:             new(true),
-		Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
-		SeccompProfile:           &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
+	return ApplyRestrictedContainerSecurityContext(nil)
+}
+
+// ApplyRestrictedContainerSecurityContext returns a copy of sc with the
+// restricted fields forced on: allowPrivilegeEscalation=false, runAsNonRoot=true,
+// capabilities.drop=[ALL] (no adds) and the RuntimeDefault seccomp profile.
+// Any other field set on sc (e.g. readOnlyRootFilesystem, runAsUser) is kept.
+// A nil sc yields the bare restricted context. The input is never mutated.
+func ApplyRestrictedContainerSecurityContext(sc *corev1.SecurityContext) *corev1.SecurityContext {
+	out := &corev1.SecurityContext{}
+	if sc != nil {
+		out = sc.DeepCopy()
 	}
+	out.AllowPrivilegeEscalation = new(false)
+	out.RunAsNonRoot = new(true)
+	out.Capabilities = &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}
+	out.SeccompProfile = &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}
+	return out
 }

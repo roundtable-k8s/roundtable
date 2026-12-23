@@ -984,4 +984,32 @@ var _ = Describe("PodBuilder browser image", func() {
 		Expect(env).To(HaveKeyWithValue("BROWSER_CDP_URL", "http://localhost:9222"))
 		Expect(env).To(HaveKeyWithValue("AGENT_BROWSER_CDP", "http://localhost:9222"))
 	})
+
+	It("applies the restricted security context to every container, including partial ones", func() {
+		k := newKnight()
+		k.Spec.Capabilities = &aiv1alpha1.KnightCapabilities{Browser: true}
+		b := NewPodBuilder(k, "img:1").WithBrowser()
+		// A sidecar that sets only part of its own context must still be restricted.
+		b.sidecars = append(b.sidecars, corev1.Container{
+			Name:            "partial",
+			Image:           "img:1",
+			SecurityContext: &corev1.SecurityContext{Capabilities: &corev1.Capabilities{Add: []corev1.Capability{"NET_ADMIN"}}},
+		})
+		spec := b.Build(context.Background())
+		Expect(spec.Containers).To(HaveLen(3))
+		for _, c := range spec.Containers {
+			sc := c.SecurityContext
+			Expect(sc).NotTo(BeNil(), "container %s", c.Name)
+			Expect(sc.AllowPrivilegeEscalation).To(HaveValue(BeFalse()), "container %s", c.Name)
+			Expect(sc.RunAsNonRoot).To(HaveValue(BeTrue()), "container %s", c.Name)
+			Expect(sc.Capabilities.Drop).To(Equal([]corev1.Capability{"ALL"}), "container %s", c.Name)
+			Expect(sc.Capabilities.Add).To(BeEmpty(), "container %s", c.Name)
+			Expect(sc.SeccompProfile).To(Equal(&corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}), "container %s", c.Name)
+		}
+		for _, c := range spec.Containers {
+			if c.Name == "browser" {
+				Expect(c.SecurityContext.ReadOnlyRootFilesystem).To(HaveValue(BeFalse()))
+			}
+		}
+	})
 })

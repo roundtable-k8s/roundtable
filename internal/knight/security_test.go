@@ -70,3 +70,70 @@ func TestPodSecurityFromEnv(t *testing.T) {
 		t.Errorf("expected Always, got %s", s.FSGroupChangePolicy)
 	}
 }
+
+func assertRestricted(t *testing.T, sc *corev1.SecurityContext) {
+	t.Helper()
+	if sc == nil {
+		t.Fatal("expected a security context, got nil")
+	}
+	if sc.AllowPrivilegeEscalation == nil || *sc.AllowPrivilegeEscalation {
+		t.Error("expected AllowPrivilegeEscalation=false")
+	}
+	if sc.RunAsNonRoot == nil || !*sc.RunAsNonRoot {
+		t.Error("expected RunAsNonRoot=true")
+	}
+	if sc.Capabilities == nil || len(sc.Capabilities.Drop) != 1 || sc.Capabilities.Drop[0] != "ALL" {
+		t.Errorf("expected capabilities.drop=[ALL], got %+v", sc.Capabilities)
+	}
+	if len(sc.Capabilities.Add) != 0 {
+		t.Errorf("expected no added capabilities, got %v", sc.Capabilities.Add)
+	}
+	if sc.SeccompProfile == nil || sc.SeccompProfile.Type != corev1.SeccompProfileTypeRuntimeDefault {
+		t.Errorf("expected RuntimeDefault seccomp profile, got %+v", sc.SeccompProfile)
+	}
+}
+
+func TestApplyRestrictedContainerSecurityContextNil(t *testing.T) {
+	assertRestricted(t, ApplyRestrictedContainerSecurityContext(nil))
+}
+
+func TestApplyRestrictedContainerSecurityContextKeepsOtherFields(t *testing.T) {
+	in := &corev1.SecurityContext{ReadOnlyRootFilesystem: new(true)}
+	out := ApplyRestrictedContainerSecurityContext(in)
+	assertRestricted(t, out)
+	if out.ReadOnlyRootFilesystem == nil || !*out.ReadOnlyRootFilesystem {
+		t.Error("expected ReadOnlyRootFilesystem to be kept")
+	}
+}
+
+func TestApplyRestrictedContainerSecurityContextOverridesWeakFields(t *testing.T) {
+	in := &corev1.SecurityContext{
+		AllowPrivilegeEscalation: new(true),
+		RunAsNonRoot:             new(false),
+		Capabilities:             &corev1.Capabilities{Add: []corev1.Capability{"NET_ADMIN"}},
+		SeccompProfile:           &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeUnconfined},
+		RunAsUser:                new(int64(0)),
+	}
+	out := ApplyRestrictedContainerSecurityContext(in)
+	assertRestricted(t, out)
+	if out.RunAsUser == nil || *out.RunAsUser != 0 {
+		t.Error("expected RunAsUser to be kept as set by the caller")
+	}
+}
+
+func TestApplyRestrictedContainerSecurityContextDoesNotMutateInput(t *testing.T) {
+	in := &corev1.SecurityContext{
+		AllowPrivilegeEscalation: new(true),
+		Capabilities:             &corev1.Capabilities{Add: []corev1.Capability{"NET_ADMIN"}},
+	}
+	_ = ApplyRestrictedContainerSecurityContext(in)
+	if !*in.AllowPrivilegeEscalation {
+		t.Error("input AllowPrivilegeEscalation was mutated")
+	}
+	if len(in.Capabilities.Add) != 1 || in.Capabilities.Drop != nil {
+		t.Errorf("input capabilities were mutated: %+v", in.Capabilities)
+	}
+	if in.RunAsNonRoot != nil || in.SeccompProfile != nil {
+		t.Error("input gained fields it did not have")
+	}
+}
