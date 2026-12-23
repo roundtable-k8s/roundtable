@@ -1058,6 +1058,21 @@ func (r *KnightReconciler) NewDeploymentBackend() *rtruntime.DeploymentBackend {
 	return b
 }
 
+// RegisterRuntimeBackends sets RuntimeBackend and RuntimeBackends for the
+// manager. "deployment" is always registered and is the default. "sandbox" is
+// registered only when sandboxEnabled is true, and its pod spec comes from
+// BuildDrainablePodSpec so sandbox knights keep the drain grace period.
+func (r *KnightReconciler) RegisterRuntimeBackends(c client.Client, scheme *runtime.Scheme, sandboxEnabled bool) {
+	deploymentBackend := r.NewDeploymentBackend()
+	r.RuntimeBackend = deploymentBackend
+	r.RuntimeBackends = map[string]rtruntime.RuntimeBackend{
+		"deployment": deploymentBackend,
+	}
+	if sandboxEnabled {
+		r.RuntimeBackends["sandbox"] = rtruntime.NewSandboxBackend(c, scheme, r.DefaultImage, r.BuildDrainablePodSpec)
+	}
+}
+
 // BuildDeploymentSpec constructs the full DeploymentSpec for a Knight.
 // Exported so it can be passed as a PodSpecBuilder to RuntimeBackend.
 //

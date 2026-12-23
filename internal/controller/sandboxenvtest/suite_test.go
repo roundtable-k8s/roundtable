@@ -106,13 +106,7 @@ var _ = BeforeSuite(func() {
 		DefaultImage:   "test:latest",
 		SandboxEnabled: true,
 	}
-	deploymentBackend := r.NewDeploymentBackend()
-	r.RuntimeBackend = deploymentBackend
-	r.RuntimeBackends = map[string]rtruntime.RuntimeBackend{
-		"deployment": deploymentBackend,
-		"sandbox": rtruntime.NewSandboxBackend(
-			mgr.GetClient(), mgr.GetScheme(), r.DefaultImage, r.BuildDrainablePodSpec),
-	}
+	r.RegisterRuntimeBackends(mgr.GetClient(), mgr.GetScheme(), true)
 	Expect(r.SetupWithManager(mgr)).To(Succeed())
 
 	mgrDone = make(chan error, 1)
