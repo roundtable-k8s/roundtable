@@ -218,16 +218,16 @@ func TestInvalidScheduleStopsOldSchedule(t *testing.T) {
 				t.Fatal("a valid schedule is not armed before the edit")
 			}
 
-			edit(func(c *aiv1alpha1.Chain) { c.Spec.TimeZone = "Local" })
+			edit(func(c *aiv1alpha1.Chain) { c.Spec.TimeZone = "Mars/Olympus_Mons" })
 			if armed() {
-				t.Fatal("an invalid time zone left the old schedule armed")
+				t.Fatal("an unknown time zone left the old schedule armed")
 			}
 			if mode == ChainScheduleModeInProcess {
 				r.mu.Lock()
 				_, specOK := r.cronSpecs[key]
 				r.mu.Unlock()
 				if specOK {
-					t.Fatal("an invalid time zone left a cron spec behind")
+					t.Fatal("an unknown time zone left a cron spec behind")
 				}
 			}
 
