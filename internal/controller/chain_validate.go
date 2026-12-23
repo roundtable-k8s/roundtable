@@ -227,6 +227,13 @@ func (r *ChainReconciler) rejectSpec(ctx context.Context, chain *aiv1alpha1.Chai
 		chain.Status.Phase = aiv1alpha1.ChainPhaseFailed
 	case aiv1alpha1.ReasonInvalidSchedule:
 		chain.Status.NextScheduledAt = nil
+		// The schedule that was valid before this edit must stop firing:
+		// drop the in-process cron entry and the owned schedule Trigger. The
+		// Trigger delete is best-effort, as the status update above is.
+		r.removeCronEntry(types.NamespacedName{Namespace: chain.Namespace, Name: chain.Name})
+		if derr := r.deleteScheduleTrigger(ctx, chain); derr != nil {
+			log.Error(derr, "Failed to delete schedule Trigger for invalid schedule")
+		}
 	}
 	chain.Status.ObservedGeneration = chain.Generation
 	if statusErr := r.Status().Update(ctx, chain); statusErr != nil {

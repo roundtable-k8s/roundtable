@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -134,6 +135,115 @@ func TestValidateAndRejectSpec(t *testing.T) {
 			}
 			if gotNext := stored.Status.NextScheduledAt != nil; gotNext != tc.wantNextSched {
 				t.Errorf("NextScheduledAt set = %v, want %v", gotNext, tc.wantNextSched)
+			}
+		})
+	}
+}
+
+// An invalid schedule or time zone must stop the schedule that was valid
+// before the edit, in both schedule modes, and a restored valid schedule
+// registers again (#1265).
+func TestInvalidScheduleStopsOldSchedule(t *testing.T) {
+	for _, mode := range []ChainScheduleMode{ChainScheduleModeInProcess, ChainScheduleModeTrigger} {
+		t.Run(string(mode), func(t *testing.T) {
+			s := runtime.NewScheme()
+			if err := aiv1alpha1.AddToScheme(s); err != nil {
+				t.Fatal(err)
+			}
+			nn := types.NamespacedName{Namespace: "default", Name: "sched-chain"}
+			chain := &aiv1alpha1.Chain{
+				ObjectMeta: metav1.ObjectMeta{Name: nn.Name, Namespace: nn.Namespace, UID: "sched-chain-uid", Generation: 1},
+				Spec: aiv1alpha1.ChainSpec{
+					RoundTableRef: aiv1alpha1.LocalRef("tbl"),
+					Schedule:      "0 * * * *",
+				},
+				Status: aiv1alpha1.ChainStatus{Phase: aiv1alpha1.ChainPhaseIdle},
+			}
+			c := fake.NewClientBuilder().WithScheme(s).WithObjects(chain.DeepCopy()).
+				WithStatusSubresource(&aiv1alpha1.Chain{}).Build()
+			r := &ChainReconciler{Client: c, Scheme: s, Recorder: record.NewFakeRecorder(10), ScheduleMode: mode}
+			t.Cleanup(func() {
+				if r.cron != nil {
+					r.cron.Stop()
+				}
+			})
+			ctx := context.Background()
+			key := nn.Namespace + "/" + nn.Name
+			trgNN := types.NamespacedName{Namespace: nn.Namespace, Name: chainScheduleTriggerName(chain)}
+
+			// schedule runs the schedule step the way reconcileOnce does for the mode.
+			schedule := func() {
+				t.Helper()
+				if mode == ChainScheduleModeTrigger {
+					if _, err := r.reconcileScheduleTrigger(ctx, chain); err != nil {
+						t.Fatal(err)
+					}
+					return
+				}
+				r.reconcileSchedule(ctx, chain)
+			}
+			// armed reports whether the chain's schedule is live in this mode.
+			armed := func() bool {
+				t.Helper()
+				if mode == ChainScheduleModeTrigger {
+					err := c.Get(ctx, trgNN, &aiv1alpha1.Trigger{})
+					if err != nil && !apierrors.IsNotFound(err) {
+						t.Fatal(err)
+					}
+					return err == nil
+				}
+				r.mu.Lock()
+				defer r.mu.Unlock()
+				_, ok := r.cronEntries[key]
+				return ok
+			}
+			// edit applies a spec change, validates it, and rejects it the way reconcileOnce does.
+			edit := func(mutate func(*aiv1alpha1.Chain)) {
+				t.Helper()
+				if err := c.Get(ctx, nn, chain); err != nil {
+					t.Fatal(err)
+				}
+				mutate(chain)
+				reason, message, verr := r.validateSpec(ctx, chain)
+				if reason != aiv1alpha1.ReasonInvalidSchedule || verr == nil {
+					t.Fatalf("validateSpec reason = %q (%v), want %q", reason, verr, aiv1alpha1.ReasonInvalidSchedule)
+				}
+				if err := r.rejectSpec(ctx, chain, reason, message, verr); err == nil {
+					t.Fatal("rejectSpec returned nil for an invalid schedule")
+				}
+			}
+
+			schedule()
+			if !armed() {
+				t.Fatal("a valid schedule is not armed before the edit")
+			}
+
+			edit(func(c *aiv1alpha1.Chain) { c.Spec.TimeZone = "Mars/Olympus_Mons" })
+			if armed() {
+				t.Fatal("an unknown time zone left the old schedule armed")
+			}
+			if mode == ChainScheduleModeInProcess {
+				r.mu.Lock()
+				_, specOK := r.cronSpecs[key]
+				r.mu.Unlock()
+				if specOK {
+					t.Fatal("an unknown time zone left a cron spec behind")
+				}
+			}
+
+			// Restoring a valid time zone registers the schedule again.
+			if err := c.Get(ctx, nn, chain); err != nil {
+				t.Fatal(err)
+			}
+			chain.Spec.TimeZone = ""
+			schedule()
+			if !armed() {
+				t.Fatal("restoring a valid schedule did not arm it again")
+			}
+
+			edit(func(c *aiv1alpha1.Chain) { c.Spec.Schedule = "not a cron expression" })
+			if armed() {
+				t.Fatal("an unparseable schedule left the old schedule armed")
 			}
 		})
 	}
