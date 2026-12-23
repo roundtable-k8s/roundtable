@@ -1000,8 +1000,9 @@ func (b *PodBuilder) WithBrowser() *PodBuilder {
 			PeriodSeconds:       10,
 		},
 	}
-	browserContainer.SecurityContext = RestrictedContainerSecurityContext()
-	browserContainer.SecurityContext.ReadOnlyRootFilesystem = new(false)
+	browserContainer.SecurityContext = ApplyRestrictedContainerSecurityContext(&corev1.SecurityContext{
+		ReadOnlyRootFilesystem: new(false),
+	})
 
 	b.sidecars = append(b.sidecars, browserContainer)
 	return b
@@ -1134,9 +1135,7 @@ func (b *PodBuilder) Build(ctx context.Context) corev1.PodSpec {
 	containers = append(containers, knightContainer)
 	containers = append(containers, b.sidecars...)
 	for i := range containers {
-		if containers[i].SecurityContext == nil {
-			containers[i].SecurityContext = RestrictedContainerSecurityContext()
-		}
+		containers[i].SecurityContext = ApplyRestrictedContainerSecurityContext(containers[i].SecurityContext)
 	}
 
 	var runtimeClass *string
