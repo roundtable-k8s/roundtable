@@ -1022,7 +1022,7 @@ func (b *PodBuilder) Build(ctx context.Context) corev1.PodSpec {
 	// Build environment variables
 	// The reconciler applies ApplyTableDefaults first; the fallbacks here only
 	// cover callers that build a pod for a knight straight from the API.
-	taskTimeoutMs := (TerminationGracePeriod(b.knight) - DrainGraceBufferSeconds) * 1000
+	taskTimeoutMs := TaskTimeoutSeconds(b.knight) * 1000
 	model := b.knight.Spec.Model
 	if model == "" {
 		model = DefaultModel

@@ -208,14 +208,20 @@ func TaskConsumerName(k *aiv1alpha1.Knight) string {
 // terminationGracePeriodSeconds, covering result publishing and shutdown.
 const DrainGraceBufferSeconds int64 = 60
 
-// TerminationGracePeriod returns taskTimeoutSeconds + 60 so a terminating pod
-// can finish its in-flight task. DefaultTaskTimeoutSeconds applies when unset.
-func TerminationGracePeriod(k *aiv1alpha1.Knight) int64 {
+// TaskTimeoutSeconds returns the knight's effective task timeout:
+// spec.taskTimeoutSeconds when positive, otherwise DefaultTaskTimeoutSeconds.
+func TaskTimeoutSeconds(k *aiv1alpha1.Knight) int64 {
 	t := int64(k.Spec.TaskTimeoutSeconds)
 	if t <= 0 {
 		t = int64(DefaultTaskTimeoutSeconds)
 	}
-	return t + DrainGraceBufferSeconds
+	return t
+}
+
+// TerminationGracePeriod returns TaskTimeoutSeconds + DrainGraceBufferSeconds
+// so a terminating pod can finish its in-flight task.
+func TerminationGracePeriod(k *aiv1alpha1.Knight) int64 {
+	return TaskTimeoutSeconds(k) + DrainGraceBufferSeconds
 }
 
 // SharedWorkspace reports whether more than one pod can mount the workspace

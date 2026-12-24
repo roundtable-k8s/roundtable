@@ -141,6 +141,26 @@ func TestTaskConsumerName(t *testing.T) {
 	}
 }
 
+func TestTaskTimeoutSeconds(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  int32
+		want int64
+	}{
+		{"unset or zero falls back to the default", 0, int64(DefaultTaskTimeoutSeconds)},
+		{"negative falls back to the default", -5, int64(DefaultTaskTimeoutSeconds)},
+		{"positive is used as is", 45, 45},
+	} {
+		k := &aiv1alpha1.Knight{Spec: aiv1alpha1.KnightSpec{TaskTimeoutSeconds: tc.set}}
+		if got := TaskTimeoutSeconds(k); got != tc.want {
+			t.Errorf("%s: TaskTimeoutSeconds = %d, want %d", tc.name, got, tc.want)
+		}
+		if got := TerminationGracePeriod(k); got != tc.want+DrainGraceBufferSeconds {
+			t.Errorf("%s: TerminationGracePeriod = %d, want %d", tc.name, got, tc.want+DrainGraceBufferSeconds)
+		}
+	}
+}
+
 func TestWithWorkspaceEphemeral(t *testing.T) {
 	k := &aiv1alpha1.Knight{
 		ObjectMeta: metav1.ObjectMeta{Name: "galahad"},
