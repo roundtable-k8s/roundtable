@@ -60,3 +60,66 @@ func TestResolveMissionNATSURLFallbackAndOverrides(t *testing.T) {
 		t.Errorf("template: got %q", got)
 	}
 }
+
+func TestMissionNATSURLPrecedence(t *testing.T) {
+	const envURL = "nats://nats.messaging.svc:4222"
+	const parentURL = "nats://parent.messaging.svc:4222"
+	const tmplURL = "nats://tmpl:4222"
+	t.Setenv(EnvDefaultNATSURL, envURL)
+
+	withTemplate := func(u string) *aiv1alpha1.Mission {
+		m := &aiv1alpha1.Mission{}
+		if u != "" {
+			m.Spec.RoundTableTemplate = &aiv1alpha1.MissionRoundTableTemplate{NATSURL: u}
+		}
+		return m
+	}
+	parentWith := func(u string) *aiv1alpha1.RoundTable {
+		rt := &aiv1alpha1.RoundTable{}
+		rt.Spec.NATS.URL = u
+		return rt
+	}
+
+	tests := []struct {
+		name     string
+		parent   *aiv1alpha1.RoundTable
+		template string
+		want     string
+	}{
+		{"no parent", nil, "", envURL},
+		{"parent with empty URL", parentWith(""), "", envURL},
+		{"parent with URL", parentWith(parentURL), "", parentURL},
+		{"no parent, template override", nil, tmplURL, tmplURL},
+		{"parent and template override", parentWith(parentURL), tmplURL, tmplURL},
+		{"parent with empty URL, template override", parentWith(""), tmplURL, tmplURL},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := missionNATSURL(tc.parent, withTemplate(tc.template)); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestBuildEphemeralRoundTableURLMatchesResolve(t *testing.T) {
+	mission, _, parent := ephemeralFixtures()
+	a := newURLAssembler(t, parent)
+	ctx := context.Background()
+
+	cases := map[string]*aiv1alpha1.Mission{}
+	cases["parent"] = mission.DeepCopy()
+	withTmpl := mission.DeepCopy()
+	withTmpl.Spec.RoundTableTemplate = &aiv1alpha1.MissionRoundTableTemplate{NATSURL: "nats://tmpl:4222"}
+	cases["template"] = withTmpl
+	noRef := mission.DeepCopy()
+	noRef.Spec.RoundTableRef = nil
+	cases["no parent"] = noRef
+
+	for name, m := range cases {
+		rt := a.BuildEphemeralRoundTable(ctx, m, "msn", "msn", "t", "r")
+		if want := a.resolveMissionNATSURL(ctx, m); rt.Spec.NATS.URL != want {
+			t.Errorf("%s: ephemeral RT url = %q, resolve = %q", name, rt.Spec.NATS.URL, want)
+		}
+	}
+}
