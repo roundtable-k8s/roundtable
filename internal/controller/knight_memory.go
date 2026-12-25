@@ -117,9 +117,13 @@ func (r *KnightReconciler) setMemoryCondition(knight *aiv1alpha1.Knight, pvc *co
 	meta.SetStatusCondition(&knight.Status.Conditions, cond)
 }
 
+// memoryComponent is the app.kubernetes.io/component label value on the
+// memory PVC.
+const memoryComponent = "memory"
+
 // memoryLabels are the knight labels plus the memory component label.
 func memoryLabels(knight *aiv1alpha1.Knight) map[string]string {
 	l := knightLabels(knight)
-	l["app.kubernetes.io/component"] = "memory"
+	l["app.kubernetes.io/component"] = memoryComponent
 	return l
 }
