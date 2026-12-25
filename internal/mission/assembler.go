@@ -574,22 +574,37 @@ func (a *KnightAssembler) buildMissionNetworkPolicy(
 	}, natsInCluster
 }
 
-// resolveMissionNATSURL returns the NATS URL a mission's knights will use:
-// the default, overridden by the parent RoundTable, then by the mission's
-// roundTableTemplate.
-func (a *KnightAssembler) resolveMissionNATSURL(ctx context.Context, mission *aiv1alpha1.Mission) string {
+// missionNATSURL is the single place that decides the NATS URL a mission's
+// knights use: the default, overridden by the parent RoundTable's NATS URL,
+// then by the mission's roundTableTemplate. parent may be nil.
+func missionNATSURL(parent *aiv1alpha1.RoundTable, mission *aiv1alpha1.Mission) string {
 	natsURL := DefaultMissionNATSURL()
-	if aiv1alpha1.RefName(mission.Spec.RoundTableRef) != "" {
-		parentRT := &aiv1alpha1.RoundTable{}
-		key := types.NamespacedName{Name: aiv1alpha1.RefName(mission.Spec.RoundTableRef), Namespace: mission.Namespace}
-		if err := a.Client.Get(ctx, key, parentRT); err == nil && parentRT.Spec.NATS.URL != "" {
-			natsURL = parentRT.Spec.NATS.URL
-		}
+	if parent != nil && parent.Spec.NATS.URL != "" {
+		natsURL = parent.Spec.NATS.URL
 	}
 	if t := mission.Spec.RoundTableTemplate; t != nil && t.NATSURL != "" {
 		natsURL = t.NATSURL
 	}
 	return natsURL
+}
+
+// getParentRoundTable returns the RoundTable the mission references, or nil
+// when there is no roundTableRef or the read fails.
+func (a *KnightAssembler) getParentRoundTable(ctx context.Context, mission *aiv1alpha1.Mission) *aiv1alpha1.RoundTable {
+	if aiv1alpha1.RefName(mission.Spec.RoundTableRef) == "" {
+		return nil
+	}
+	parentRT := &aiv1alpha1.RoundTable{}
+	key := types.NamespacedName{Name: aiv1alpha1.RefName(mission.Spec.RoundTableRef), Namespace: mission.Namespace}
+	if err := a.Client.Get(ctx, key, parentRT); err != nil {
+		return nil
+	}
+	return parentRT
+}
+
+// resolveMissionNATSURL returns the NATS URL a mission's knights will use.
+func (a *KnightAssembler) resolveMissionNATSURL(ctx context.Context, mission *aiv1alpha1.Mission) string {
+	return missionNATSURL(a.getParentRoundTable(ctx, mission), mission)
 }
 
 // BuildEphemeralRoundTable creates the spec for an ephemeral RoundTable for a mission.
@@ -602,25 +617,16 @@ func (a *KnightAssembler) BuildEphemeralRoundTable(
 	var parentDefaults *aiv1alpha1.RoundTableDefaults
 	var parentPolicies *aiv1alpha1.RoundTablePolicies
 	var parentGitHub *aiv1alpha1.GitHubConfig
-	natsURL := DefaultMissionNATSURL()
-
-	if aiv1alpha1.RefName(mission.Spec.RoundTableRef) != "" {
-		parentRT := &aiv1alpha1.RoundTable{}
-		parentKey := types.NamespacedName{Name: aiv1alpha1.RefName(mission.Spec.RoundTableRef), Namespace: mission.Namespace}
-		// Propagate context for proper cancellation and tracing
-		if err := a.Client.Get(ctx, parentKey, parentRT); err == nil {
-			if parentRT.Spec.Defaults != nil {
-				parentDefaults = parentRT.Spec.Defaults
-			}
-			if parentRT.Spec.Policies != nil {
-				parentPolicies = parentRT.Spec.Policies
-			}
-			if parentRT.Spec.NATS.URL != "" {
-				natsURL = parentRT.Spec.NATS.URL
-			}
-			if parentRT.Spec.GitHub != nil {
-				parentGitHub = parentRT.Spec.GitHub.DeepCopy()
-			}
+	parentRT := a.getParentRoundTable(ctx, mission)
+	if parentRT != nil {
+		if parentRT.Spec.Defaults != nil {
+			parentDefaults = parentRT.Spec.Defaults
+		}
+		if parentRT.Spec.Policies != nil {
+			parentPolicies = parentRT.Spec.Policies
+		}
+		if parentRT.Spec.GitHub != nil {
+			parentGitHub = parentRT.Spec.GitHub.DeepCopy()
 		}
 	}
 
@@ -632,10 +638,8 @@ func (a *KnightAssembler) BuildEphemeralRoundTable(
 		if mission.Spec.RoundTableTemplate.Policies != nil {
 			parentPolicies = mission.Spec.RoundTableTemplate.Policies
 		}
-		if mission.Spec.RoundTableTemplate.NATSURL != "" {
-			natsURL = mission.Spec.RoundTableTemplate.NATSURL
-		}
 	}
+	natsURL := missionNATSURL(parentRT, mission)
 
 	// Build RoundTable CR
 	rt := &aiv1alpha1.RoundTable{
