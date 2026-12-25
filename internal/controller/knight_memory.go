@@ -70,13 +70,7 @@ func newMemoryPVC(knight *aiv1alpha1.Knight) *corev1.PersistentVolumeClaim {
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      knightpkg.MemoryClaimName(knight),
 			Namespace: knight.Namespace,
-			Labels: map[string]string{
-				"app.kubernetes.io/name":       "knight",
-				"app.kubernetes.io/instance":   knight.Name,
-				"app.kubernetes.io/component":  "memory",
-				"app.kubernetes.io/managed-by": "roundtable-operator",
-				"roundtable.io/domain":         knight.Spec.Domain,
-			},
+			Labels:    memoryLabels(knight),
 		},
 		Spec: corev1.PersistentVolumeClaimSpec{
 			AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteMany},
@@ -121,4 +115,11 @@ func (r *KnightReconciler) setMemoryCondition(knight *aiv1alpha1.Knight, pvc *co
 		}
 	}
 	meta.SetStatusCondition(&knight.Status.Conditions, cond)
+}
+
+// memoryLabels are the knight labels plus the memory component label.
+func memoryLabels(knight *aiv1alpha1.Knight) map[string]string {
+	l := knightLabels(knight)
+	l["app.kubernetes.io/component"] = "memory"
+	return l
 }
