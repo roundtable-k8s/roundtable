@@ -20,7 +20,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -84,27 +83,6 @@ func NewSandboxBackend(
 	}
 }
 
-// sandboxLabels are the labels on the Sandbox and its pod template. They match
-// the Deployment backend, so NetworkPolicies, PodMonitors and the dashboard
-// select sandbox pods too.
-func sandboxLabels(knight *aiv1alpha1.Knight) map[string]string {
-	return map[string]string{
-		"app.kubernetes.io/name":       "knight",
-		"app.kubernetes.io/instance":   knight.Name,
-		"app.kubernetes.io/managed-by": "roundtable-operator",
-		"roundtable.io/domain":         knight.Spec.Domain,
-	}
-}
-
-// sandboxPodAnnotations are the pod annotations the Deployment backend sets.
-func sandboxPodAnnotations(knight *aiv1alpha1.Knight) map[string]string {
-	return map[string]string{
-		"roundtable.io/model":  knight.Spec.Model,
-		"roundtable.io/skills": strings.Join(knight.Spec.Skills, ","),
-		"roundtable.io/domain": knight.Spec.Domain,
-	}
-}
-
 // sandboxShutdownTime returns the Sandbox spec.shutdownTime for the Knight:
 // its ai.roundtable.io/shutdown-time annotation, normalised to RFC 3339 UTC.
 // Mission knights carry it (the mission's expiry); standing knights do not,
@@ -135,7 +113,7 @@ func (b *SandboxBackend) Reconcile(ctx context.Context, knight *aiv1alpha1.Knigh
 	if err != nil {
 		return fmt.Errorf("converting sandbox pod spec: %w", err)
 	}
-	labels := sandboxLabels(knight)
+	labels := KnightLabels(knight)
 
 	sandbox := NewSandboxObject(knight.Name, knight.Namespace)
 	op, err := controllerutil.CreateOrUpdate(ctx, b.Client, sandbox, func() error {
@@ -158,7 +136,7 @@ func (b *SandboxBackend) Reconcile(ctx context.Context, knight *aiv1alpha1.Knigh
 			"spec", "podTemplate", "metadata", "labels"); err != nil {
 			return err
 		}
-		if err := unstructured.SetNestedStringMap(sandbox.Object, sandboxPodAnnotations(knight),
+		if err := unstructured.SetNestedStringMap(sandbox.Object, KnightPodAnnotations(knight),
 			"spec", "podTemplate", "metadata", "annotations"); err != nil {
 			return err
 		}

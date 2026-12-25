@@ -20,7 +20,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
@@ -123,12 +122,7 @@ func (b *DeploymentBackend) Reconcile(ctx context.Context, knight *aiv1alpha1.Kn
 	// Build the desired deployment spec using the injected builder
 	desiredSpec := b.BuildDeploymentSpec(ctx, knight)
 
-	labels := map[string]string{
-		"app.kubernetes.io/name":       "knight",
-		"app.kubernetes.io/instance":   knight.Name,
-		"app.kubernetes.io/managed-by": "roundtable-operator",
-		"roundtable.io/domain":         knight.Spec.Domain,
-	}
+	labels := KnightLabels(knight)
 
 	// Build a temporary deployment to compute the spec hash
 	desired := &appsv1.Deployment{
@@ -139,11 +133,7 @@ func (b *DeploymentBackend) Reconcile(ctx context.Context, knight *aiv1alpha1.Kn
 	}
 	desired.Spec = desiredSpec
 
-	podAnnotations := map[string]string{
-		"roundtable.io/model":  knight.Spec.Model,
-		"roundtable.io/skills": strings.Join(knight.Spec.Skills, ","),
-		"roundtable.io/domain": knight.Spec.Domain,
-	}
+	podAnnotations := KnightPodAnnotations(knight)
 	desired.Spec.Template.Annotations = podAnnotations
 
 	desiredHash := knightpkg.DeploymentSpecHash(desired)

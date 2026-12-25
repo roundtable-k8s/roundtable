@@ -79,12 +79,7 @@ type planCapResult struct {
 // knightLabels are the labels on every resource the operator creates for a
 // knight; the Deployment selector uses them too.
 func knightLabels(k *aiv1alpha1.Knight) map[string]string {
-	return map[string]string{
-		"app.kubernetes.io/name":       "knight",
-		"app.kubernetes.io/instance":   k.Name,
-		"app.kubernetes.io/managed-by": "roundtable-operator",
-		"roundtable.io/domain":         k.Spec.Domain,
-	}
+	return rtruntime.KnightLabels(k)
 }
 
 // autoscalingSupported reports whether this operator can autoscale the knight

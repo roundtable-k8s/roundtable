@@ -987,12 +987,7 @@ func (r *KnightReconciler) ensureWorkspacePVC(ctx context.Context, knight *aiv1a
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      pvcName,
 				Namespace: knight.Namespace,
-				Labels: map[string]string{
-					"app.kubernetes.io/name":       "knight",
-					"app.kubernetes.io/instance":   knight.Name,
-					"app.kubernetes.io/managed-by": "roundtable-operator",
-					"roundtable.io/domain":         knight.Spec.Domain,
-				},
+				Labels:    rtruntime.KnightLabels(knight),
 			},
 			Spec: corev1.PersistentVolumeClaimSpec{
 				AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
