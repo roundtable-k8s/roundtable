@@ -50,6 +50,8 @@ func DefaultNetPolSettings() NetPolSettings {
 }
 
 // NetPolSettingsFromEnv reads the MISSION_NETPOL_* env vars over the defaults.
+// An unset or empty MISSION_NETPOL_DNS_POD_LABELS keeps k8s-app=kube-dns on
+// purpose: the DNS selector is never cleared to match every pod.
 func NetPolSettingsFromEnv() NetPolSettings {
 	s := DefaultNetPolSettings()
 	if v := strings.TrimSpace(os.Getenv(EnvNetPolEnabled)); v != "" {
