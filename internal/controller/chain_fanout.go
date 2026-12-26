@@ -548,6 +548,12 @@ func (r *ChainReconciler) reconcileFanOut(ctx context.Context, nc natsConfig, ch
 }
 
 // dispatchItems publishes pending items while fewer than maxParallel are in flight.
+//
+// The item list is not kept between reconciles. It is re-resolved lazily, at
+// most once per call and only when an item is about to be dispatched, and it
+// must match ItemsHash and Total from startFanOut, because items are addressed
+// by index into ItemPhases. A mismatch fails the step. A reconcile with nothing
+// to dispatch does not re-check the list.
 func (r *ChainReconciler) dispatchItems(ctx context.Context, nc natsConfig, chain *aiv1alpha1.Chain, spec *aiv1alpha1.ChainStep, ss *aiv1alpha1.ChainStepStatus) {
 	log := logf.FromContext(ctx).WithValues("step", ss.Name)
 	fo := ss.FanOut
