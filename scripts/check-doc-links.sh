@@ -19,12 +19,62 @@ links() {
   }
 }
 
+# principles_check <readme> <principles-doc>: the names on the README
+# "**Principles:**" line (up to ". See", split on " · ") and the "### <n>. <Name>"
+# headings under "## The principles" must match in order, ignoring case. A
+# missing line or section is a failure, so a reworded README cannot skip the check.
+principles_check() {
+  local readme="$1" doc="$2" line a b i n
+  local -a rn dn
+  line="$(grep -m1 '^\*\*Principles:\*\* ' "$readme" || true)"
+  if [[ "$line" != *'. See '* ]]; then
+    echo "principles: no \"**Principles:**\" line ending in \". See\" in $readme"
+    return 1
+  fi
+  line="${line#'**Principles:** '}"
+  line="${line%%. See *}"
+  mapfile -t rn < <(sed 's/ · /\n/g' <<<"$line" | tr '[:upper:]' '[:lower:]')
+  if ! grep -q '^## The principles$' "$doc"; then
+    echo "principles: no \"## The principles\" section in $doc"
+    return 1
+  fi
+  mapfile -t dn < <(awk '/^## /{s = ($0 == "## The principles")} s && /^### [0-9]+\. /{sub(/^### [0-9]+\. /, ""); print}' "$doc" | tr '[:upper:]' '[:lower:]')
+  if [ "${#dn[@]}" -eq 0 ]; then
+    echo "principles: no \"### <n>. <Name>\" headings under \"## The principles\" in $doc"
+    return 1
+  fi
+  local bad=0
+  n=${#rn[@]}; [ "${#dn[@]}" -gt "$n" ] && n=${#dn[@]}
+  for ((i = 0; i < n; i++)); do
+    a="${rn[i]:-}"; b="${dn[i]:-}"
+    if [ -z "$a" ]; then
+      echo "principles differ: README is missing entry $((i + 1)) \"$b\" that docs/principles.md has"; bad=1
+    elif [ -z "$b" ]; then
+      echo "principles differ: docs/principles.md is missing entry $((i + 1)) \"$a\" that README has"; bad=1
+    elif [ "$a" != "$b" ]; then
+      echo "principles differ: README \"$a\" vs docs/principles.md \"$b\""; bad=1
+    fi
+  done
+  return "$bad"
+}
+
 # Self-test: a link in a code span (single or double backtick, even one holding
 # a backtick) is ignored, reference definitions are found, footnote definitions
 # ([^1]: text) are not links.
-st="$(mktemp)"; trap 'rm -f "$st"' EXIT
+st="$(mktemp)"; pr="$(mktemp)"; pd="$(mktemp)"; pd2="$(mktemp)"
+trap 'rm -f "$st" "$pr" "$pd" "$pd2"' EXIT
 printf '%s\n' 'use `[x](code-span.md)` and [y](real.md)' 'use ``[a`b](nested.md)`` and [z](kept.md)' '' '[^1]: footnote text' '[ref]: ref-target.md "title"' >"$st"
 [ "$(links "$st" | paste -sd, -)" = "real.md,kept.md,ref-target.md \"title\"" ] || { echo "FAIL: link extraction self-test"; exit 1; }
+
+# Principles self-test: matching lists pass (a heading outside the section is
+# ignored); one renamed name is reported and fails; a missing section fails.
+printf '%s\n' '**Principles:** alpha · Beta · gamma. See [docs](docs/principles.md).' >"$pr"
+printf '%s\n' '## The principles' '' '### 1. Alpha' '### 2. Beta' '### 3. Gamma' '' '## Next' '### 4. Not a principle' >"$pd"
+printf '%s\n' '## The principles' '' '### 1. Alpha' '### 2. Delta' '### 3. Gamma' >"$pd2"
+principles_check "$pr" "$pd" >/dev/null || { echo "FAIL: principles self-test (matching lists)"; exit 1; }
+out="$(principles_check "$pr" "$pd2" || true)"
+[ "$out" = 'principles differ: README "beta" vs docs/principles.md "delta"' ] || { echo "FAIL: principles self-test (renamed entry): $out"; exit 1; }
+principles_check "$pr" "$pr" >/dev/null 2>&1 && { echo "FAIL: principles self-test (missing section passed)"; exit 1; }
 
 while IFS= read -r -d '' f; do
   dir=$(dirname "$f")
@@ -42,6 +92,8 @@ while IFS= read -r -d '' f; do
     fi
   done < <(links "$f")
 done < <(find . \( -name node_modules -o -name vendor -o -name .git \) -prune -o -name '*.md' -type f -print0)
+
+principles_check README.md docs/principles.md || fail=1
 
 readme=examples/README.md
 for p in examples/*.yaml examples/*/; do
