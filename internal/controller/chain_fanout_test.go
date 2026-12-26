@@ -309,6 +309,11 @@ var _ = Describe("Chain forEach fan-out", func() {
 		c.Annotations[key] = val
 		Expect(k8sClient.Update(ctx, c)).To(Succeed())
 	}
+	setInput := func(input string) {
+		c := get()
+		c.Spec.Input = input
+		Expect(k8sClient.Update(ctx, c)).To(Succeed())
+	}
 	start := func(steps []aiv1alpha1.ChainStep, input string) {
 		Expect(k8sClient.Create(ctx, &aiv1alpha1.Chain{
 			ObjectMeta: metav1.ObjectMeta{Name: chainName, Namespace: namespace},
@@ -488,6 +493,72 @@ var _ = Describe("Chain forEach fan-out", func() {
 		Expect(json.Unmarshal([]byte(implStatus(c).Output), &joined)).To(Succeed())
 		Expect(joined[0]["output"]).To(Equal("ok a"))
 		Expect(joined[1]["output"]).To(Equal("ok b"))
+	})
+
+	It("fails the step when the forEach list changes before the next item is dispatched", func() {
+		start([]aiv1alpha1.ChainStep{
+			{Name: "impl", KnightRef: corev1.LocalObjectReference{Name: knight}, Task: "do {{ .Item }}", TimeoutSeconds: 120, MaxParallel: 1,
+				ForEach: &aiv1alpha1.ChainForEach{From: "input"}},
+		}, `["a","b","c"]`)
+
+		reconcileN(1)
+		finish(tasksFor("impl")[0], "ok a", "")
+		reconcileN(1)
+		Expect(tasksFor("impl")).To(HaveLen(2))
+		finish(tasksFor("impl")[1], "ok b", "")
+
+		// The source now resolves to a longer list. Item c is the next
+		// pending item, so the reconcile that dispatches it re-resolves the
+		// list, sees the change and fails the step without publishing c.
+		setInput(`["a","b","c","d"]`)
+		reconcileN(1)
+
+		c := get()
+		impl := implStatus(c)
+		Expect(impl.Phase).To(Equal(aiv1alpha1.ChainStepPhaseFailed))
+		Expect(impl.Error).To(Equal("forEach item list changed during the run"))
+		Expect(impl.FanOut.ItemPhases).To(Equal("SSK"), "item c is skipped, not dispatched")
+		Expect(tasksFor("impl")).To(HaveLen(2), "item c never dispatched")
+		Expect(c.Status.Phase).To(Equal(aiv1alpha1.ChainPhaseFailed))
+	})
+
+	It("fails the step on retry-failed when the forEach list changed since the first run", func() {
+		start([]aiv1alpha1.ChainStep{
+			{Name: "impl", KnightRef: corev1.LocalObjectReference{Name: knight}, Task: "do {{ .Item }}", TimeoutSeconds: 120, MaxParallel: 1,
+				ForEach: &aiv1alpha1.ChainForEach{From: "input"}},
+		}, `["a","b","c"]`)
+
+		reconcileN(1)
+		finish(tasksFor("impl")[0], "ok a", "")
+		reconcileN(1)
+		finish(tasksFor("impl")[1], "", "boom")
+		reconcileN(1)
+		Expect(implStatus(get()).FanOut.ItemPhases).To(Equal("SFK"))
+		Expect(tasksFor("impl")).To(HaveLen(2))
+
+		// A spec change on a Failed chain resets it to Idle, so the source
+		// cannot change on this path through spec. Store a hash that differs
+		// from the list the source resolves to, which is what the check sees
+		// when the source changed after startFanOut. Pending item b must not
+		// be dispatched against the stored ItemPhases.
+		c := get()
+		for i := range c.Status.StepStatuses {
+			if c.Status.StepStatuses[i].Name == "impl" {
+				c.Status.StepStatuses[i].FanOut.ItemsHash = "changed-after-start"
+			}
+		}
+		Expect(k8sClient.Status().Update(ctx, c)).To(Succeed())
+		annotate(aiv1alpha1.AnnotationChainRetryFailed, "r1")
+		// First reconcile re-arms the step, the second resumes it and reaches
+		// dispatchItems, which runs the check.
+		reconcileN(2)
+
+		c = get()
+		impl := implStatus(c)
+		Expect(impl.Phase).To(Equal(aiv1alpha1.ChainStepPhaseFailed))
+		Expect(impl.Error).To(Equal("forEach item list changed during the run"))
+		Expect(tasksFor("impl")).To(HaveLen(2), "no item dispatched against the changed list")
+		Expect(c.Status.Phase).To(Equal(aiv1alpha1.ChainPhaseFailed))
 	})
 
 	It("failFast lets an in-flight item finish and records it Succeeded", func() {
