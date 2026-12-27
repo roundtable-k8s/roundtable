@@ -142,7 +142,7 @@ func TestValidateAndRejectSpec(t *testing.T) {
 
 // An invalid schedule or time zone must stop the schedule that was valid
 // before the edit, in both schedule modes, and a restored valid schedule
-// registers again (#1265).
+// registers again (#1265) and sets status.nextScheduledAt again.
 func TestInvalidScheduleStopsOldSchedule(t *testing.T) {
 	for _, mode := range []ChainScheduleMode{ChainScheduleModeInProcess, ChainScheduleModeTrigger} {
 		t.Run(string(mode), func(t *testing.T) {
@@ -160,7 +160,7 @@ func TestInvalidScheduleStopsOldSchedule(t *testing.T) {
 				Status: aiv1alpha1.ChainStatus{Phase: aiv1alpha1.ChainPhaseIdle},
 			}
 			c := fake.NewClientBuilder().WithScheme(s).WithObjects(chain.DeepCopy()).
-				WithStatusSubresource(&aiv1alpha1.Chain{}).Build()
+				WithStatusSubresource(&aiv1alpha1.Chain{}, &aiv1alpha1.Trigger{}).Build()
 			r := &ChainReconciler{Client: c, Scheme: s, Recorder: record.NewFakeRecorder(10), ScheduleMode: mode}
 			t.Cleanup(func() {
 				if r.cron != nil {
@@ -236,9 +236,31 @@ func TestInvalidScheduleStopsOldSchedule(t *testing.T) {
 				t.Fatal(err)
 			}
 			chain.Spec.TimeZone = ""
+			if chain.Status.NextScheduledAt != nil {
+				t.Fatalf("nextScheduledAt = %v before the restore, want none", chain.Status.NextScheduledAt)
+			}
 			schedule()
 			if !armed() {
 				t.Fatal("restoring a valid schedule did not arm it again")
+			}
+			if mode == ChainScheduleModeTrigger {
+				// The Trigger controller does not run here: set the next fire
+				// on the Trigger and let the schedule step copy it.
+				trg := &aiv1alpha1.Trigger{}
+				if err := c.Get(ctx, trgNN, trg); err != nil {
+					t.Fatal(err)
+				}
+				next := metav1.NewTime(time.Now().Add(time.Hour).Truncate(time.Second))
+				trg.Status.NextScheduledAt = &next
+				if err := c.Status().Update(ctx, trg); err != nil {
+					t.Fatal(err)
+				}
+				schedule()
+				if got := chain.Status.NextScheduledAt; got == nil || !got.Equal(&next) {
+					t.Fatalf("nextScheduledAt = %v after the restore, want the Trigger's %v", got, next)
+				}
+			} else if chain.Status.NextScheduledAt == nil {
+				t.Fatal("restoring a valid schedule did not set nextScheduledAt again")
 			}
 
 			edit(func(c *aiv1alpha1.Chain) { c.Spec.Schedule = "not a cron expression" })
