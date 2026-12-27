@@ -30,6 +30,7 @@ import (
 
 	aiv1alpha1 "github.com/roundtable-k8s/roundtable/api/v1alpha1"
 	"github.com/roundtable-k8s/roundtable/pkg/metrics"
+	natspkg "github.com/roundtable-k8s/roundtable/pkg/nats"
 )
 
 func stepDurationSamples(t *testing.T, table, chain, step, status string) (count uint64, sum float64) {
@@ -207,5 +208,113 @@ func TestChainRunMetricsUseTemplateName(t *testing.T) {
 	}
 	if c, _ := stepDurationSamples(t, table, "pipe-tpl-1", "plan", "succeeded"); c != 0 {
 		t.Errorf("step duration recorded under run copy name")
+	}
+}
+
+// A no-op run (no step executed) counts under the template's name for a run
+// copy, on both the direct path and the deferred path a normal reconcile takes
+// (#1215). The run copy's own name gets no series.
+func TestNoOpRunMetricsUseTemplateName(t *testing.T) {
+	table := "tbl-noop-metrics"
+	noop := func(name string, annotations map[string]string) *aiv1alpha1.Chain {
+		return &aiv1alpha1.Chain{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default", Annotations: annotations},
+			Spec:       aiv1alpha1.ChainSpec{RoundTableRef: aiv1alpha1.LocalRef(table)},
+			Status: aiv1alpha1.ChainStatus{StepStatuses: []aiv1alpha1.ChainStepStatus{
+				{Name: "plan", Phase: aiv1alpha1.ChainStepPhaseSkipped},
+			}},
+		}
+	}
+	noopCounter := func(chain string) float64 {
+		return testutil.ToFloat64(metrics.ChainNoOpRunsTotal.WithLabelValues(table, chain))
+	}
+	tpl := map[string]string{aiv1alpha1.AnnotationRunTemplate: "noop-tpl"}
+	r := &ChainReconciler{Recorder: record.NewFakeRecorder(20)}
+
+	// Direct path: no collector on the context, counted right away.
+	direct := noop("noop-direct-1", tpl)
+	r.warnNoStepsExecuted(context.Background(), direct)
+	if got := noopCounter("noop-tpl"); got != 1 {
+		t.Errorf("direct no-op run under template = %v, want 1", got)
+	}
+	if got := noopCounter("noop-direct-1"); got != 0 {
+		t.Errorf("direct no-op run counted under run copy name (%v)", got)
+	}
+
+	// Deferred path: counted only once the status write moved the resourceVersion.
+	deferred := noop("noop-deferred-1", tpl)
+	deferred.ResourceVersion = "1"
+	actx, pending := withPendingRunMetrics(context.Background())
+	r.warnNoStepsExecuted(actx, deferred)
+	pending.flushIfPersisted(actx, r, deferred, "1") // write not persisted
+	if got := noopCounter("noop-tpl"); got != 1 {
+		t.Fatalf("unpersisted no-op run was counted: template = %v, want 1", got)
+	}
+	deferred.ResourceVersion = "2"
+	pending.flushIfPersisted(actx, r, deferred, "1")
+	if got := noopCounter("noop-tpl"); got != 2 {
+		t.Errorf("persisted no-op run under template = %v, want 2", got)
+	}
+	if got := noopCounter("noop-deferred-1"); got != 0 {
+		t.Errorf("deferred no-op run counted under run copy name (%v)", got)
+	}
+
+	// A chain run directly keeps its own name.
+	r.warnNoStepsExecuted(context.Background(), noop("noop-plain-1", nil))
+	if got := noopCounter("noop-plain-1"); got != 1 {
+		t.Errorf("direct chain no-op run = %v, want 1", got)
+	}
+}
+
+// A transient provider failure is counted under the template's name for a run
+// copy, for a plain step (applyStepResult) and for a loop body
+// (deferLoopForProvider) (#1215).
+func TestProviderRetryMetricsUseTemplateName(t *testing.T) {
+	table := "tbl-retry-metrics"
+	retryCounter := func(chain, step, reason string) float64 {
+		return testutil.ToFloat64(metrics.ChainProviderRetriesTotal.WithLabelValues(table, chain, step, reason))
+	}
+	run := &aiv1alpha1.Chain{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "retry-run-1", Namespace: "default",
+			Annotations: map[string]string{aiv1alpha1.AnnotationRunTemplate: "retry-tpl"},
+		},
+		Spec: aiv1alpha1.ChainSpec{RoundTableRef: aiv1alpha1.LocalRef(table)},
+	}
+	r := &ChainReconciler{Recorder: record.NewFakeRecorder(20), ProviderMaxRetries: 4}
+	ctx := context.Background()
+
+	// Plain step.
+	res := &natspkg.TaskResult{Error: "connection reset", Transient: true, TransientReason: "network"}
+	spec := &aiv1alpha1.ChainStep{Name: "build"}
+	ss := &aiv1alpha1.ChainStepStatus{Name: "build"}
+	r.applyStepResult(ctx, natsConfig{}, run, spec, ss, res)
+	if ss.Phase != aiv1alpha1.ChainStepPhaseDeferred {
+		t.Fatalf("plain step phase = %q, want deferred", ss.Phase)
+	}
+	if got := retryCounter("retry-tpl", "build", "network"); got != 1 {
+		t.Errorf("plain step retry under template = %v, want 1", got)
+	}
+	if got := retryCounter("retry-run-1", "build", "network"); got != 0 {
+		t.Errorf("plain step retry counted under run copy name (%v)", got)
+	}
+
+	// Loop body.
+	loopRes := &natspkg.TaskResult{Error: "API Error: 529 Overloaded"}
+	reason, ok := transientProviderReason(loopRes)
+	if !ok {
+		t.Fatal("529 result is not transient")
+	}
+	fix := &aiv1alpha1.ChainStep{Name: "fix"}
+	fixSS := &aiv1alpha1.ChainStepStatus{Name: "fix"}
+	bs := &aiv1alpha1.ChainLoopStepStatus{Name: "round", Phase: aiv1alpha1.ChainStepPhaseRunning, TaskID: "t"}
+	if deferred, _ := r.deferLoopForProvider(ctx, run, fix, bs, fixSS, loopRes, loopRes.Error); !deferred {
+		t.Fatal("loop body was not deferred")
+	}
+	if got := retryCounter("retry-tpl", "fix", reason); got != 1 {
+		t.Errorf("loop body retry under template = %v, want 1", got)
+	}
+	if got := retryCounter("retry-run-1", "fix", reason); got != 0 {
+		t.Errorf("loop body retry counted under run copy name (%v)", got)
 	}
 }
