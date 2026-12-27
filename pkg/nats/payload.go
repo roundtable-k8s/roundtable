@@ -282,9 +282,9 @@ type TaskResult struct {
 	// at the knight reserve, or a usage limit was reached during the run
 	// (claude-knight: "Claude usage limit reached: ..."). Both are deferred,
 	// not failed: the caller should re-run or defer, not escalate (#321,
-	// #415). Deprecated in
-	// the contract in favour of Refused == RefusedQuota; claude-knight sends
-	// both during the transition. Use QuotaRefused to read either.
+	// #415). Deprecated in the contract in favour of Refused == RefusedQuota;
+	// claude-knight sends both during the transition. Use QuotaRefused to read
+	// either.
 	UsageLimited bool `json:"usage_limited,omitempty"`
 
 	// Refused names why the knight refused the task before running it
