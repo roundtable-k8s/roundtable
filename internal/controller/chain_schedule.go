@@ -178,9 +178,16 @@ func (r *ChainReconciler) reconcileSchedule(ctx context.Context, chain *aiv1alph
 		r.cronEntries[key] = entryID
 		r.cronSpecs[key] = spec
 	}
+	// The registered entry's fire time stays the same between fires. For an
+	// "@every" schedule sched.Next(now) would move on each reconcile, and it
+	// is not when the cron fires.
+	nextFire := r.cron.Entry(r.cronEntries[key]).Next
 	r.mu.Unlock()
 
-	next := metav1.NewTime(sched.Next(time.Now()))
+	if nextFire.IsZero() {
+		nextFire = sched.Next(time.Now())
+	}
+	next := metav1.NewTime(nextFire)
 	chain.Status.NextScheduledAt = &next
 
 	return r.missedSchedule(chain)

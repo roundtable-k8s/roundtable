@@ -344,6 +344,29 @@ var _ = Describe("Chain schedule through an owned Trigger", func() {
 		Expect(getChain().Status.NextScheduledAt).To(BeNil())
 	})
 
+	It("keeps the status of an @every Chain unchanged between fires in inprocess mode", func() {
+		r.ScheduleMode = ChainScheduleModeInProcess
+		create()
+		updateSpec(func(s *aiv1alpha1.ChainSpec) { s.Schedule, s.TimeZone = "@every 1h", "" })
+		reconcileN(3)
+		got := getChain()
+		Expect(got.Status.Phase).To(Equal(aiv1alpha1.ChainPhaseIdle))
+		Expect(got.Status.NextScheduledAt).NotTo(BeNil())
+		Expect(got.Status.NextScheduledAt.Unix()).To(Equal(r.cron.Entry(r.cronEntries[nn.String()]).Next.Unix()))
+
+		// Stored times have second precision, so wait into a later second.
+		time.Sleep(1100 * time.Millisecond)
+		reconcileN(2)
+		Expect(getChain().ResourceVersion).To(Equal(got.ResourceVersion))
+
+		c := getChain()
+		c.Annotations = map[string]string{aiv1alpha1.AnnotationChainRun: "now"}
+		Expect(k8sClient.Update(ctx, c)).To(Succeed())
+		time.Sleep(1100 * time.Millisecond)
+		reconcileN(1)
+		Expect(getChain().Status.Phase).To(Equal(aiv1alpha1.ChainPhaseRunning))
+	})
+
 	It("never runs a schedule both ways when the mode is switched", func() {
 		r.ScheduleMode = ChainScheduleModeInProcess
 		create()
