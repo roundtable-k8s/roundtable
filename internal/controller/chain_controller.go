@@ -260,11 +260,19 @@ func (r *ChainReconciler) reconcileOnce(ctx context.Context, req ctrl.Request) (
 		}
 	} else if err := r.deleteScheduleTrigger(ctx, chain); err != nil {
 		return ctrl.Result{}, err
-	} else if r.reconcileSchedule(ctx, chain) {
-		// Catch up a missed fire (e.g. operator downtime).
-		log.Info("Missed scheduled run detected, triggering catch-up")
-		r.triggerChain(ctx, req.NamespacedName)
-		return ctrl.Result{RequeueAfter: RequeueFast}, nil
+	} else {
+		prevNext := chain.Status.NextScheduledAt
+		if r.reconcileSchedule(ctx, chain) {
+			// Catch up a missed fire (e.g. operator downtime).
+			log.Info("Missed scheduled run detected, triggering catch-up")
+			r.triggerChain(ctx, req.NamespacedName)
+			return ctrl.Result{RequeueAfter: RequeueFast}, nil
+		}
+		// Store the next fire time now, also for an Idle or finished Chain
+		// that no other status write would touch, so it shows after a restart.
+		if !timesEqual(prevNext, chain.Status.NextScheduledAt) {
+			return r.updateStatus(ctx, chain, 0)
+		}
 	}
 
 	// Handle suspended

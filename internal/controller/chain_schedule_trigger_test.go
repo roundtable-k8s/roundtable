@@ -293,6 +293,57 @@ var _ = Describe("Chain schedule through an owned Trigger", func() {
 		Expect(getChain().Status.NextScheduledAt).NotTo(BeNil())
 	})
 
+	It("stores nextScheduledAt for an Idle or finished Chain in inprocess mode", func() {
+		r.ScheduleMode = ChainScheduleModeInProcess
+		create()
+		Expect(getChain().Status.Phase).To(Equal(aiv1alpha1.ChainPhaseIdle))
+		want := getChain().Status.NextScheduledAt
+		Expect(want).NotTo(BeNil())
+
+		// The value is lost (no run has written status since); one reconcile
+		// stores it again, with no run started.
+		setStatus := func(mut func(*aiv1alpha1.ChainStatus)) {
+			c := getChain()
+			mut(&c.Status)
+			Expect(k8sClient.Status().Update(ctx, c)).To(Succeed())
+		}
+		setStatus(func(s *aiv1alpha1.ChainStatus) { s.NextScheduledAt = nil })
+		reconcileN(1)
+		got := getChain()
+		Expect(got.Status.NextScheduledAt).NotTo(BeNil())
+		Expect(got.Status.NextScheduledAt.Unix()).To(Equal(want.Unix()))
+		Expect(got.Status.Phase).To(Equal(aiv1alpha1.ChainPhaseIdle))
+
+		// An unchanged next fire time writes no status again.
+		rv := got.ResourceVersion
+		reconcileN(2)
+		Expect(getChain().ResourceVersion).To(Equal(rv))
+
+		// A finished Chain gets it the same way.
+		setStatus(func(s *aiv1alpha1.ChainStatus) {
+			s.Phase = aiv1alpha1.ChainPhaseSucceeded
+			s.NextScheduledAt = nil
+		})
+		reconcileN(1)
+		got = getChain()
+		Expect(got.Status.NextScheduledAt).NotTo(BeNil())
+		Expect(got.Status.NextScheduledAt.Unix()).To(Equal(want.Unix()))
+		Expect(got.Status.Phase).To(Equal(aiv1alpha1.ChainPhaseSucceeded))
+
+		// Clearing the schedule stores the cleared value.
+		updateSpec(func(s *aiv1alpha1.ChainSpec) { s.Schedule = "" })
+		reconcileN(2)
+		Expect(getChain().Status.NextScheduledAt).To(BeNil())
+
+		// Suspending stores the cleared value too.
+		updateSpec(func(s *aiv1alpha1.ChainSpec) { s.Schedule = "0 7 * * 1-5" })
+		reconcileN(2)
+		Expect(getChain().Status.NextScheduledAt).NotTo(BeNil())
+		updateSpec(func(s *aiv1alpha1.ChainSpec) { s.Suspend = true })
+		reconcileN(2)
+		Expect(getChain().Status.NextScheduledAt).To(BeNil())
+	})
+
 	It("never runs a schedule both ways when the mode is switched", func() {
 		r.ScheduleMode = ChainScheduleModeInProcess
 		create()
