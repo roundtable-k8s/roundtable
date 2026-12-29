@@ -1,6 +1,7 @@
 package mission
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -151,6 +152,28 @@ func TestTemplatesOnlyGuard(t *testing.T) {
 				Prompt: &aiv1alpha1.KnightPrompt{},
 			}},
 		},
+		{
+			name: "domain override allowed",
+			k:    PlannerKnight{Name: "k", TemplateName: "base", SpecOverrides: &aiv1alpha1.KnightSpecOverrides{Domain: "ops"}},
+		},
+		{
+			name: "concurrency override allowed",
+			k:    PlannerKnight{Name: "k", TemplateName: "base", SpecOverrides: &aiv1alpha1.KnightSpecOverrides{Concurrency: ptrInt32(2)}},
+		},
+		{
+			name: "all five allowed overrides set together allowed",
+			k: PlannerKnight{Name: "k", TemplateName: "base", SpecOverrides: &aiv1alpha1.KnightSpecOverrides{
+				Model:       "claude-haiku-5-5",
+				Domain:      "ops",
+				Skills:      []string{"s"},
+				Prompt:      &aiv1alpha1.KnightPrompt{},
+				Concurrency: ptrInt32(2),
+			}},
+		},
+		{
+			name: "empty non-nil env allowed",
+			k:    PlannerKnight{Name: "k", TemplateName: "base", SpecOverrides: &aiv1alpha1.KnightSpecOverrides{Env: []corev1.EnvVar{}}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -167,6 +190,25 @@ func TestTemplatesOnlyGuard(t *testing.T) {
 		})
 	}
 }
+
+// TestTemplatesOnlyOverrideFieldsClassified fails when a field is added to
+// KnightSpecOverrides without being classified for gateway-created missions.
+func TestTemplatesOnlyOverrideFieldsClassified(t *testing.T) {
+	rejected := map[string]bool{"Env": true, "Tools": true}
+	st := reflect.TypeOf(aiv1alpha1.KnightSpecOverrides{})
+	for i := 0; i < st.NumField(); i++ {
+		name := st.Field(i).Name
+		if templatesOnlyOverrides[name] || rejected[name] {
+			continue
+		}
+		t.Errorf("KnightSpecOverrides.%s is not classified: add it to templatesOnlyOverrides in checkTemplatesOnly (internal/mission/planner.go) if gateway-created missions may set it, or reject it there", name)
+	}
+	if len(templatesOnlyOverrides) != st.NumField()-len(rejected) {
+		t.Errorf("templatesOnlyOverrides has %d entries, want %d (the fields of KnightSpecOverrides minus Env and Tools)", len(templatesOnlyOverrides), st.NumField()-len(rejected))
+	}
+}
+
+func ptrInt32(i int32) *int32 { return &i }
 
 func TestTruncateString(t *testing.T) {
 	tests := []struct {
