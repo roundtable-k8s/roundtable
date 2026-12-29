@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -908,8 +909,40 @@ func templatesOnly(mission *aiv1alpha1.Mission) bool {
 	return mission.Labels[aiv1alpha1.LabelCreatedBy] == aiv1alpha1.CreatedByGateway
 }
 
+// templatesOnlyOverrides is the allowlist of KnightSpecOverrides fields that a
+// gateway-created mission may set. Every other field is rejected, so a field
+// added to KnightSpecOverrides later (an image, a volume, a service account)
+// stays blocked until someone lists it here on purpose.
+var templatesOnlyOverrides = map[string]bool{
+	"Model":       true,
+	"Domain":      true,
+	"Skills":      true,
+	"Prompt":      true,
+	"Concurrency": true,
+}
+
+// disallowedOverrideField returns the JSON name of the first set field of o
+// that is neither in templatesOnlyOverrides nor one of the Env and Tools
+// fields, which checkTemplatesOnly rejects with their own messages.
+func disallowedOverrideField(o *aiv1alpha1.KnightSpecOverrides) (string, bool) {
+	v := reflect.ValueOf(*o)
+	t := v.Type()
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if templatesOnlyOverrides[f.Name] || f.Name == "Env" || f.Name == "Tools" {
+			continue
+		}
+		if !v.Field(i).IsZero() {
+			return strings.Split(f.Tag.Get("json"), ",")[0], true
+		}
+	}
+	return "", false
+}
+
 // checkTemplatesOnly rejects a planned knight that sets its own spec, env
-// (which can reference Secrets) or tools on a templates-only mission.
+// (which can reference Secrets) or tools on a templates-only mission. The
+// overrides are checked as an allowlist (templatesOnlyOverrides), not a
+// denylist, so an override field added later fails closed.
 func checkTemplatesOnly(mission *aiv1alpha1.Mission, k PlannerKnight) error {
 	if !templatesOnly(mission) {
 		return nil
@@ -923,6 +956,9 @@ func checkTemplatesOnly(mission *aiv1alpha1.Mission, k PlannerKnight) error {
 		}
 		if o.Tools != nil {
 			return fmt.Errorf("knight %q: specOverrides.tools is not allowed for gateway-created missions", k.Name)
+		}
+		if field, ok := disallowedOverrideField(o); ok {
+			return fmt.Errorf("knight %q: specOverrides.%s is not allowed for gateway-created missions; only model, domain, skills, prompt and concurrency may be overridden", k.Name, field)
 		}
 	}
 	return nil

@@ -1,6 +1,7 @@
 package mission
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -151,6 +152,28 @@ func TestTemplatesOnlyGuard(t *testing.T) {
 				Prompt: &aiv1alpha1.KnightPrompt{},
 			}},
 		},
+		{
+			name: "domain override allowed",
+			k:    PlannerKnight{Name: "k", TemplateName: "base", SpecOverrides: &aiv1alpha1.KnightSpecOverrides{Domain: "ops"}},
+		},
+		{
+			name: "concurrency override allowed",
+			k:    PlannerKnight{Name: "k", TemplateName: "base", SpecOverrides: &aiv1alpha1.KnightSpecOverrides{Concurrency: new(int32(2))}},
+		},
+		{
+			name: "all five allowed overrides set together allowed",
+			k: PlannerKnight{Name: "k", TemplateName: "base", SpecOverrides: &aiv1alpha1.KnightSpecOverrides{
+				Model:       "claude-haiku-5-5",
+				Domain:      "ops",
+				Skills:      []string{"s"},
+				Prompt:      &aiv1alpha1.KnightPrompt{},
+				Concurrency: new(int32(2)),
+			}},
+		},
+		{
+			name: "empty non-nil env allowed",
+			k:    PlannerKnight{Name: "k", TemplateName: "base", SpecOverrides: &aiv1alpha1.KnightSpecOverrides{Env: []corev1.EnvVar{}}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -165,6 +188,52 @@ func TestTemplatesOnlyGuard(t *testing.T) {
 				t.Errorf("checkTemplatesOnly() = %v, want error containing %q", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+// TestTemplatesOnlyRejectsUnlistedOverride takes a field off the allowlist to
+// stand in for one added later. It changes a package variable, so it must not
+// run in parallel.
+func TestTemplatesOnlyRejectsUnlistedOverride(t *testing.T) {
+	allowed := templatesOnlyOverrides["Domain"]
+	delete(templatesOnlyOverrides, "Domain")
+	t.Cleanup(func() { templatesOnlyOverrides["Domain"] = allowed })
+
+	gateway := &aiv1alpha1.Mission{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{
+		aiv1alpha1.LabelCreatedBy: aiv1alpha1.CreatedByGateway,
+	}}}
+	err := checkTemplatesOnly(gateway, PlannerKnight{
+		Name:          "scout",
+		SpecOverrides: &aiv1alpha1.KnightSpecOverrides{Domain: "ops"},
+	})
+	if err == nil {
+		t.Fatal("checkTemplatesOnly(unlisted override) = nil, want error")
+	}
+	for _, want := range []string{
+		`knight "scout"`,
+		"specOverrides.domain is not allowed",
+		"only model, domain, skills, prompt and concurrency",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("checkTemplatesOnly(unlisted override) = %v, want error containing %q", err, want)
+		}
+	}
+}
+
+// TestTemplatesOnlyOverrideFieldsClassified fails when a field is added to
+// KnightSpecOverrides without being classified for gateway-created missions.
+func TestTemplatesOnlyOverrideFieldsClassified(t *testing.T) {
+	rejected := map[string]bool{"Env": true, "Tools": true}
+	st := reflect.TypeFor[aiv1alpha1.KnightSpecOverrides]()
+	for f := range st.Fields() {
+		name := f.Name
+		if templatesOnlyOverrides[name] || rejected[name] {
+			continue
+		}
+		t.Errorf("KnightSpecOverrides.%s is not classified: add it to templatesOnlyOverrides in checkTemplatesOnly (internal/mission/planner.go) if gateway-created missions may set it, or reject it there and add it to the rejected map of this test", name)
+	}
+	if len(templatesOnlyOverrides) != st.NumField()-len(rejected) {
+		t.Errorf("templatesOnlyOverrides has %d entries, want %d (the fields of KnightSpecOverrides minus Env and Tools)", len(templatesOnlyOverrides), st.NumField()-len(rejected))
 	}
 }
 
