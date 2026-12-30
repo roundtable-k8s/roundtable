@@ -268,7 +268,17 @@ func TestFetchOneNoWait(t *testing.T) {
 	if err := c.PublishJSON(ResultSubject("rt", "t1"), TaskResult{TaskID: "t1", Output: "one"}); err != nil {
 		t.Fatal(err)
 	}
-	msg, err = c.FetchOne(ctx, "rt_results", cfg, 0)
+	// A no-wait pull can come back empty right after the publish, before the
+	// consumer has been offered the stored message. Retry briefly rather than
+	// fail on the first empty answer.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		msg, err = c.FetchOne(ctx, "rt_results", cfg, 0)
+		if err != nil || msg != nil || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	if err != nil || msg == nil {
 		t.Fatalf("queued fetch = %v, %v", msg, err)
 	}
