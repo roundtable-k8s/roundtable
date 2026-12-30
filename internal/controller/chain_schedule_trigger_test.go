@@ -28,9 +28,11 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
 	"k8s.io/client-go/util/retry"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	aiv1alpha1 "github.com/roundtable-k8s/roundtable/api/v1alpha1"
@@ -50,6 +52,29 @@ func TestParseChainScheduleMode(t *testing.T) {
 	if _, err := ParseChainScheduleMode("cronjob"); err == nil {
 		t.Error("ParseChainScheduleMode(cronjob) succeeded")
 	}
+}
+
+// statusConflictClient answers the conflictOn-th status update with a conflict.
+type statusConflictClient struct {
+	client.Client
+	writes     *int
+	conflictOn int
+}
+
+func (c *statusConflictClient) Status() client.SubResourceWriter {
+	return &statusConflictWriter{SubResourceWriter: c.Client.Status(), c: c}
+}
+
+type statusConflictWriter struct {
+	client.SubResourceWriter
+	c *statusConflictClient
+}
+
+func (w *statusConflictWriter) Update(ctx context.Context, obj client.Object, opts ...client.SubResourceUpdateOption) error {
+	if *w.c.writes++; *w.c.writes == w.c.conflictOn {
+		return apierrors.NewConflict(schema.GroupResource{Group: "ai.roundtable.io", Resource: "chains"}, obj.GetName(), nil)
+	}
+	return w.SubResourceWriter.Update(ctx, obj, opts...)
 }
 
 var _ = Describe("Chain schedule through an owned Trigger", func() {
@@ -372,6 +397,75 @@ var _ = Describe("Chain schedule through an owned Trigger", func() {
 		time.Sleep(1100 * time.Millisecond)
 		reconcileN(1)
 		Expect(getChain().Status.Phase).To(Equal(aiv1alpha1.ChainPhaseRunning))
+	})
+
+	It("handles the rest of the reconcile after storing a changed nextScheduledAt in inprocess mode", func() {
+		r.ScheduleMode = ChainScheduleModeInProcess
+		Expect(k8sClient.Create(ctx, &aiv1alpha1.Chain{
+			ObjectMeta: metav1.ObjectMeta{Name: chainName, Namespace: namespace},
+			Spec: aiv1alpha1.ChainSpec{
+				RoundTableRef:  aiv1alpha1.LocalRef(rtName),
+				Schedule:       "0 7 * * 1-5",
+				TimeoutSeconds: 3600,
+				Steps: []aiv1alpha1.ChainStep{{
+					Name: "brief", KnightRef: corev1.LocalObjectReference{Name: knight}, Task: "brief", TimeoutSeconds: 120,
+				}},
+			},
+		})).To(Succeed())
+
+		// Status initialisation shares the first pass.
+		reconcileN(1)
+		got := getChain()
+		Expect(got.Status.NextScheduledAt).NotTo(BeNil())
+		Expect(got.Status.Phase).To(Equal(aiv1alpha1.ChainPhaseIdle))
+
+		// So does a pending run.
+		got.Status.NextScheduledAt = nil
+		Expect(k8sClient.Status().Update(ctx, got)).To(Succeed())
+		got.Annotations = map[string]string{aiv1alpha1.AnnotationChainRun: "now"}
+		Expect(k8sClient.Update(ctx, got)).To(Succeed())
+		reconcileN(1)
+		got = getChain()
+		Expect(got.Status.NextScheduledAt).NotTo(BeNil())
+		Expect(got.Status.Phase).To(Equal(aiv1alpha1.ChainPhaseRunning))
+		Expect(got.Status.LastRunTrigger).To(Equal("now"))
+
+		// And suspend, which clears the next fire time.
+		updateSpec(func(s *aiv1alpha1.ChainSpec) { s.Suspend = true })
+		reconcileN(1)
+		got = getChain()
+		Expect(got.Status.NextScheduledAt).To(BeNil())
+		Expect(got.Status.Phase).To(Equal(aiv1alpha1.ChainPhaseSuspended))
+	})
+
+	It("counts no run when the write after storing nextScheduledAt conflicts", func() {
+		r.ScheduleMode = ChainScheduleModeInProcess
+		create()
+		c := getChain()
+		now := metav1.Now()
+		c.Status.Phase = aiv1alpha1.ChainPhaseRunning
+		c.Status.RunID = "run-1"
+		c.Status.StartedAt = &now
+		c.Status.NextScheduledAt = nil
+		c.Status.StepStatuses = []aiv1alpha1.ChainStepStatus{{Name: "brief", Phase: aiv1alpha1.ChainStepPhaseSucceeded}}
+		Expect(k8sClient.Status().Update(ctx, c)).To(Succeed())
+		before := runCounter(rtName, chainName, "succeeded")
+
+		// The first status write (nextScheduledAt) lands, the second (the
+		// finished run) conflicts.
+		writes := 0
+		r.Client = &statusConflictClient{Client: k8sClient, writes: &writes, conflictOn: 2}
+		reconcileN(1)
+		Expect(writes).To(Equal(2))
+		got := getChain()
+		Expect(got.Status.NextScheduledAt).NotTo(BeNil())
+		Expect(got.Status.Phase).To(Equal(aiv1alpha1.ChainPhaseRunning))
+		Expect(runCounter(rtName, chainName, "succeeded")).To(Equal(before))
+
+		r.Client = k8sClient
+		reconcileN(1)
+		Expect(getChain().Status.Phase).To(Equal(aiv1alpha1.ChainPhaseSucceeded))
+		Expect(runCounter(rtName, chainName, "succeeded")).To(Equal(before + 1))
 	})
 
 	It("never runs a schedule both ways when the mode is switched", func() {
