@@ -33,6 +33,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -130,13 +131,17 @@ var _ = Describe("PR feedback trigger engine", func() {
 		Expect(json.Unmarshal([]byte(getChain(name).Spec.Input), &in)).To(Succeed())
 		return in
 	}
+	// finish marks a run succeeded. The Trigger consumer writes to the same
+	// Chain, so re-read and retry on conflict.
 	finish := func(name string) {
-		c := getChain(name)
-		Expect(c).NotTo(BeNil())
-		c.Status.Phase = aiv1alpha1.ChainPhaseSucceeded
-		c.Status.LastRunTrigger = c.Annotations[aiv1alpha1.AnnotationChainRun]
-		c.Status.CompletedAt = &metav1.Time{Time: clock}
-		Expect(k8sClient.Status().Update(ctx, c)).To(Succeed())
+		Expect(retry.RetryOnConflict(retry.DefaultRetry, func() error {
+			c := getChain(name)
+			Expect(c).NotTo(BeNil())
+			c.Status.Phase = aiv1alpha1.ChainPhaseSucceeded
+			c.Status.LastRunTrigger = c.Annotations[aiv1alpha1.AnnotationChainRun]
+			c.Status.CompletedAt = &metav1.Time{Time: clock}
+			return k8sClient.Status().Update(ctx, c)
+		})).To(Succeed())
 		clock = clock.Add(time.Minute) // a run started again gets a new run ID
 	}
 	githubReady := func() string {

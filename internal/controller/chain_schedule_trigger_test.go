@@ -30,6 +30,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	aiv1alpha1 "github.com/roundtable-k8s/roundtable/api/v1alpha1"
@@ -88,10 +89,14 @@ var _ = Describe("Chain schedule through an owned Trigger", func() {
 		err := k8sClient.Get(ctx, trgNN, &aiv1alpha1.Trigger{})
 		return apierrors.IsNotFound(err)
 	}
+	// updateSpec retries on conflict: in inprocess mode the cron goroutine
+	// writes the Chain's status when the schedule fires.
 	updateSpec := func(mut func(*aiv1alpha1.ChainSpec)) {
-		c := getChain()
-		mut(&c.Spec)
-		Expect(k8sClient.Update(ctx, c)).To(Succeed())
+		Expect(retry.RetryOnConflict(retry.DefaultRetry, func() error {
+			c := getChain()
+			mut(&c.Spec)
+			return k8sClient.Update(ctx, c)
+		})).To(Succeed())
 	}
 	conflicts := func(evs []string) (n int) {
 		for _, e := range evs {
@@ -303,9 +308,11 @@ var _ = Describe("Chain schedule through an owned Trigger", func() {
 		// The value is lost (no run has written status since); one reconcile
 		// stores it again, with no run started.
 		setStatus := func(mut func(*aiv1alpha1.ChainStatus)) {
-			c := getChain()
-			mut(&c.Status)
-			Expect(k8sClient.Status().Update(ctx, c)).To(Succeed())
+			Expect(retry.RetryOnConflict(retry.DefaultRetry, func() error {
+				c := getChain()
+				mut(&c.Status)
+				return k8sClient.Status().Update(ctx, c)
+			})).To(Succeed())
 		}
 		setStatus(func(s *aiv1alpha1.ChainStatus) { s.NextScheduledAt = nil })
 		reconcileN(1)
