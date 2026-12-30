@@ -270,8 +270,18 @@ func (r *ChainReconciler) reconcileOnce(ctx context.Context, req ctrl.Request) (
 		}
 		// Store the next fire time now, also for an Idle or finished Chain
 		// that no other status write would touch, so it shows after a restart.
+		// The reconcile carries on: with a short schedule the time can differ
+		// on every reconcile, and ending here would hold back suspend and runs.
 		if !timesEqual(prevNext, chain.Status.NextScheduledAt) {
-			return r.updateStatus(ctx, chain, 0)
+			if err := r.Status().Update(ctx, chain); err != nil {
+				if apierrors.IsConflict(err) {
+					return ctrl.Result{RequeueAfter: RequeueFast}, nil
+				}
+				return ctrl.Result{}, err
+			}
+			// This write records no run change. Re-base, so the deferred run
+			// metrics and spans wait for the write that does.
+			baseRV = chain.ResourceVersion
 		}
 	}
 
