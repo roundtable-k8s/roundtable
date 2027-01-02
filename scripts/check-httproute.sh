@@ -43,6 +43,33 @@ has "$on" 'podSelector: {}' "default peer dropped"
 paths="$(render --set gateway.httpRoute.enabled=true --set 'gateway.httpRoute.paths={/mcp,/v1}')"
 has "$paths" 'value: "/v1"' "explicit /v1 path missing"
 
+# An empty paths list is rejected by the schema instead of falling back to /mcp.
+if render --set gateway.httpRoute.enabled=true --set-json 'gateway.httpRoute.paths=[]' >/dev/null 2>&1; then
+  fail "empty gateway.httpRoute.paths rendered"
+fi
+
+# Open policy (networkPolicy.from empty): the peers would narrow it, so they are not added.
+open="$(render --set gateway.networkPolicy.enabled=true --set gateway.auth.existingSecret=s \
+  --set gateway.networkPolicy.from=null --set gateway.httpRoute.enabled=true \
+  --set 'gateway.httpRoute.networkPolicyFrom[0].podSelector.matchLabels.app=envoy-gateway')"
+lacks "$open" 'envoy-gateway' "networkPolicyFrom narrowed an open gateway policy"
+has "$open" 'kind: HTTPRoute' "route not rendered with an open policy"
+# Prints the gateway NetworkPolicy document only (documents are split on ---).
+gw_policy() {
+  awk '/^---$/ { if (buf ~ /kind: NetworkPolicy\n/ && buf ~ /name: rt-roundtable-operator-gateway\n/) printf "%s", buf; buf = ""; next }
+       { buf = buf $0 "\n" }
+       END { if (buf ~ /kind: NetworkPolicy\n/ && buf ~ /name: rt-roundtable-operator-gateway\n/) printf "%s", buf }' <<<"$1"
+}
+has "$(gw_policy "$open")" 'ports:' "gateway NetworkPolicy not rendered with an open policy"
+lacks "$(gw_policy "$open")" '      from:' "open gateway policy rendered a from: key"
+
+# Default from plus one peer: the gateway policy keeps the default peer and adds the extra one.
+both="$(render --set gateway.networkPolicy.enabled=true --set gateway.auth.existingSecret=s \
+  --set gateway.httpRoute.enabled=true \
+  --set 'gateway.httpRoute.networkPolicyFrom[0].podSelector.matchLabels.app=envoy-gateway')"
+has "$(gw_policy "$both")" "podSelector: {}" "default peer dropped"
+has "$(gw_policy "$both")" "envoy-gateway" "extra peer dropped"
+
 dash="$(render --set dashboard.enabled=true --set dashboard.httpRoute.enabled=true \
   --set 'dashboard.httpRoute.hostnames[0]=dash.lan')"
 has "$dash" 'name: rt-roundtable-operator-dashboard$' "dashboard route missing"

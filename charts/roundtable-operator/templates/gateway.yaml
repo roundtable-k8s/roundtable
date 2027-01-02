@@ -587,8 +587,9 @@ spec:
           protocol: TCP
       {{- $httpRoute := $gw.httpRoute | default dict }}
       {{- $from := $gw.networkPolicy.from | default list }}
-      {{- if $httpRoute.enabled }}
-      {{- /* Peers for the Gateway's proxy pods; only when the route is on. */}}
+      {{- if and $httpRoute.enabled $from }}
+      {{- /* Peers for the Gateway's proxy pods; only when the route is on. An empty
+             networkPolicy.from already allows any source, so the peers would narrow it. */}}
       {{- $from = concat $from ($httpRoute.networkPolicyFrom | default list) }}
       {{- end }}
       {{- with $from }}

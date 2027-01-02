@@ -296,7 +296,7 @@ Note: `helm template` has no cluster to `lookup`, so it renders a fresh random t
 | `gateway.httpRoute.paths` | list | `["/mcp"]` | One `PathPrefix` match per entry; `/v1` is exposed only if listed |
 | `gateway.httpRoute.timeouts.request` | string | `300s` | Route request timeout; `invoke_knight` and `run_chain` hold the request open |
 | `gateway.httpRoute.annotations` / `.labels` | map | `{}` | Extra metadata on the HTTPRoute |
-| `gateway.httpRoute.networkPolicyFrom` | list | `[]` | NetworkPolicyPeers for the Gateway's proxy pods, appended to `gateway.networkPolicy.from` only when the route is enabled |
+| `gateway.httpRoute.networkPolicyFrom` | list | `[]` | NetworkPolicyPeers for the Gateway's proxy pods, appended to `gateway.networkPolicy.from` only when the route is enabled; ignored when `gateway.networkPolicy.from` is empty (that already allows any source) |
 | `gateway.networkPolicy.from` | list | `[{podSelector: {}}]` | NetworkPolicyPeers allowed in (default: release namespace). An empty list allows any source. |
 | `gateway.resources` | object | 20m/32Mi req, 128Mi limit | Resources |
 | `gateway.extraArgs` | list | `[]` | Extra gateway flags |

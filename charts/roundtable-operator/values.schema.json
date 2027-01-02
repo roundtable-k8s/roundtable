@@ -576,7 +576,7 @@
             "enabled": {"type": "boolean"},
             "parentRefs": {"type": "array"},
             "hostnames": {"type": "array"},
-            "paths": {"type": "array", "items": {"type": "string"}},
+            "paths": {"type": "array", "minItems": 1, "items": {"type": "string"}},
             "timeouts": {"type": "object"},
             "annotations": {"type": "object"},
             "labels": {"type": "object"},

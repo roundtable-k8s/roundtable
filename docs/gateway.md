@@ -64,7 +64,10 @@ gateway:
 ```
 
 `networkPolicyFrom` is appended to `gateway.networkPolicy.from` only while the
-route is enabled. The route's request timeout defaults to 300 s because
+route is enabled. If `gateway.networkPolicy.from` is empty, the gateway policy
+already allows any source, so `networkPolicyFrom` is ignored rather than
+narrowing it to the proxy pods. `paths` must not be empty; the schema rejects
+`[]`. The route's request timeout defaults to 300 s because
 `invoke_knight` and `run_chain` hold the request open; raise it if you wait
 longer.
 
